@@ -22,7 +22,7 @@ enum SortMode: String, CaseIterable, Identifiable {
         case .importance: L("Wichtigkeit")
         case .due: L("Fälligkeitsdatum")
         case .alpha: L("Alphabetisch")
-        case .created: L("Erstellungsdatum")
+        case .created: L("Neueste zuerst")
         }
     }
 }
@@ -80,7 +80,7 @@ final class AppModel {
         UserDefaults.standard.set([lang.rawValue], forKey: "AppleLanguages")
     }
 
-    /// Favoritenliste (Stern): öffnet sich beim Start. Nur auf diesem Gerät.
+    /// Favoritenliste (Stern): wird beim Festlegen an die oberste Stelle geschoben. Nur auf diesem Gerät.
     var favoriteList: String? { didSet { try? store.setSetting("favorite", favoriteList) } }
 
     /// Startbildschirm erledigt: angemeldet oder „Ohne Anmeldung nutzen“ gewählt.
@@ -107,13 +107,18 @@ final class AppModel {
         planwerkURL = (try? s.setting("planwerk.url")) ?? ""
         account = try? s.account()
         layout = AppLayout(rawValue: (try? s.setting("layout")) ?? "") ?? .listwerk
-        sortMode = SortMode(rawValue: (try? s.setting("sort")) ?? "") ?? .manual
+        // Ab 0.5.1: neueste Einträge oben. Eine früher gespeicherte Sortierung wird einmalig umgestellt.
+        if (try? s.setting("sort.v2")) == nil {
+            try? s.setSetting("sort", SortMode.created.rawValue)
+            try? s.setSetting("sort.v2", "1")
+        }
+        sortMode = SortMode(rawValue: (try? s.setting("sort")) ?? "") ?? .created
         onboarded = (try? s.setting("onboarded")) == "1" || (try? s.account()) != nil
         myDay = Self.loadMyDay()
         favoriteList = (try? s.setting("favorite")) ?? nil
         reloadLists()
-        if let f = favoriteList, lists.contains(where: { $0.href == f }) { selection = .list(f) }
-        else if let first = lists.first { selection = .list(first.href) } else { selection = .all }
+        // Beim Start immer die oberste Liste der Seitenleiste (der Favorit steht dort oben).
+        if let first = lists.first { selection = .list(first.href) } else { selection = .all }
         configureEngine()
         // Zähler erst nach dem ersten Bild: hält den Start kurz.
         Task { @MainActor [weak self] in guard let self else { return }; self.updateSmartCounts((try? self.store.allTasks()) ?? []) }
@@ -157,12 +162,18 @@ final class AppModel {
         case .importance: tops.sort { ($0.item.priority == 0 ? 10 : $0.item.priority) < ($1.item.priority == 0 ? 10 : $1.item.priority) }
         case .due: tops.sort { ($0.item.due?.date() ?? .distantFuture) < ($1.item.due?.date() ?? .distantFuture) }
         case .alpha: tops.sort { $0.item.title.localizedCaseInsensitiveCompare($1.item.title) == .orderedAscending }
-        case .created: tops.sort { ($0.item.created ?? .distantPast) > ($1.item.created ?? .distantPast) }
+        case .created:
+            // „Geplant“ bleibt nach Termin geordnet; sonst zuletzt Hinzugefügtes oben.
+            if selection == .planned { tops.sort { ($0.item.due?.date() ?? .distantFuture) < ($1.item.due?.date() ?? .distantFuture) } }
+            else { tops.sort { Self.addedAt($0) > Self.addedAt($1) } }
         }
         let shown = Set(tops.map(\.id))
         let children = all.filter { r in r.item.parentUID != nil && shown.contains(Self.recordID(list: r.listHref, uid: r.item.parentUID!)) }
         records = tops + children
     }
+
+    /// Zeitpunkt des Hinzufügens: CREATED, sonst letzte Änderung (Einträge anderer Apps ohne CREATED).
+    static func addedAt(_ r: TaskRecord) -> Date { r.item.created ?? r.item.lastModified ?? .distantPast }
 
     private static func recordID(list: String, uid: String) -> String {
         list + "|" + uid  // wie TaskRecord.id
@@ -361,7 +372,12 @@ final class AppModel {
         scheduleSync()
     }
 
-    func toggleFavorite(_ list: TaskList) { favoriteList = favoriteList == list.href ? nil : list.href }
+    /// Favorit = oberste Liste: Sie rückt nach oben und öffnet damit beim Start.
+    func toggleFavorite(_ list: TaskList) {
+        if favoriteList == list.href { favoriteList = nil; return }
+        favoriteList = list.href
+        if let i = lists.firstIndex(where: { $0.href == list.href }), i > 0 { moveLists(from: IndexSet(integer: i), to: 0) }
+    }
 
     /// Listen in der Seitenleiste umordnen (Ziehen). Die Reihenfolge geht beim Abgleich als calendar-order an Nextcloud.
     func moveLists(from offsets: IndexSet, to destination: Int) {

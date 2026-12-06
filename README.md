@@ -2,7 +2,7 @@
 
 To-do-App mit Nextcloud-Synchronisation (CalDAV/VTODO) für macOS und iPad, mit Anbindung an Planwerk.
 Angezeigter Programmname: **ToDo-Listwerk** (Repo, Bundle-ID, Datenordner und Schlüsselbund heißen weiter „Listwerk“).
-Stand: Version 0.5.0, Android ist bewusst zurückgestellt.
+Stand: Version 0.5.1, Android ist bewusst zurückgestellt.
 
 ## Fertige Mac-App laden
 
@@ -10,6 +10,13 @@ Unter [Releases](../../releases) liegt die App als DMG und ZIP (Universal, ad-ho
 Hinweise zum ersten Start: `docs/RELEASE_NOTES.md`. Jeder Push auf `main` baut die App per GitHub Actions
 (`.github/workflows/macos-build.yml`) neu (Download unter Actions → Lauf → Artifacts). Ein Release entsteht mit
 Actions → macOS-Build → „Run workflow“ oder durch einen Tag `v*`.
+
+## Neu in 0.5.1 (macOS/iPad)
+
+- Beim Start öffnet immer die **oberste Liste** der Seitenleiste. „Als Favorit festlegen“ schiebt eine Liste nach oben.
+- Standardsortierung **„Neueste zuerst“**: zuletzt hinzugefügte Einträge stehen oben (CREATED, sonst letzte Änderung).
+  Eine früher gespeicherte Sortierung wird einmalig umgestellt; „Eigene Reihenfolge“ (Ziehen) bleibt im Menü wählbar.
+  „Geplant“ bleibt nach Termin geordnet.
 
 ## Neu in 0.5.0 (macOS/iPad)
 

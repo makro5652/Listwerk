@@ -1,4 +1,9 @@
-## ToDo-Listwerk 0.5.0 (macOS)
+## ToDo-Listwerk 0.5.1 (macOS)
+
+- Beim Start öffnet immer die oberste Liste. „Als Favorit festlegen“ schiebt eine Liste nach oben.
+- Neue Standardsortierung „Neueste zuerst“: zuletzt hinzugefügte Einträge stehen oben. „Eigene Reihenfolge“ bleibt im Sortiermenü wählbar.
+
+### Aus 0.5.0
 
 - **Englische Oberfläche**, standardmäßig aktiv. Umschalten unter Einstellungen → Darstellung → „Sprache / Language“ (English, Deutsch). Texte wechseln sofort, die Systemmenüs nach einem Neustart.
 - **Schnelleingabe versteht auch Englisch:** „Call parents tomorrow 8am !“, today, next Monday, at 3:30pm, every 2 weeks, weekdays, in 3 days.
