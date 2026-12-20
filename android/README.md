@@ -34,6 +34,16 @@ Kotlin, Jetpack Compose (Material 3), Room, OkHttp, WorkManager, Glance. `minSdk
   Wiederholen (täglich, werktags, wöchentlich, monatlich, jährlich): Erledigen legt den nächsten Termin als neuen Eintrag an.
 - „Mein Tag“ wird nur auf dem Gerät gemerkt und beginnt jeden Tag leer (Fälliges und Überfälliges erscheint automatisch).
 
+## Neu in 0.6.0 (Stand wie Mac 0.6.0)
+
+- **Rückgängig** per Snackbar für Erledigen, Löschen, Wichtig und Verschieben (`Store.snapshot`/`restore`; Verschieben wird
+  zurückverschoben, damit auf dem Server kein Duplikat entsteht).
+- **Mehrfachauswahl:** langes Drücken markiert, danach Tippen; Kopfzeile mit Erledigen, Wichtig, Mein Tag, Verschieben, Löschen.
+- **Sicherung (JSON)** im selben Format wie am Mac, **PDF-Abhakliste** (alle Listen in den Einstellungen, aktuelle Liste im Menü).
+- **Planwerk-Aufgaben in „Geplant“** (offen, terminiert, schreibgeschützt; Abhaken per `PUT /api/tasks/{id}`).
+- Start mit der obersten Liste, Sortierung
+  „Neueste zuerst“ (einmalige Umstellung; feste Startlisten bleiben). Favorit rückt nach oben.
+
 ## Bauen und prüfen
 
 ```
@@ -52,6 +62,7 @@ simulierten Server, Room-Speicher unter Robolectric), Kompilierung und Lint. **N
 
 - die gesamte Compose-Oberfläche (Layout, Ziehen-und-Ablegen, Wischen zum Löschen, Detailblatt, Dialoge, Themes)
 - Widget (Glance), Konfigurationsdialog des Widgets, Erledigen im Widget
+- Mehrfachauswahl (langes Drücken), Snackbar-Rückgängig, Datei-Dialoge für Sicherung/PDF, das Aussehen der PDF-Abhakliste
 - Schnelleinstellungs-Kachel, statisches Shortcut, Teilen-Intent, `QuickAddActivity`
 - Benachrichtigungen, Berechtigungsabfragen (POST_NOTIFICATIONS, exakte Alarme), Neuplanung nach Neustart
 - der Keystore-gestützte Geheimnisspeicher (läuft nur auf echtem Android und ist von keinem Test abgedeckt)

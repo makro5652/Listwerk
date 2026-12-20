@@ -1,7 +1,7 @@
 package app.listwerk.android.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -87,8 +87,12 @@ fun TaskListContent(
     todoStyle: Boolean = false,
     myDay: Set<String> = emptySet(),
     onStar: (TaskRecord) -> Unit = {},
+    /** Markierte Einträge (Auswahlmodus); langes Drücken markiert, im Auswahlmodus auch kurzes Tippen. */
+    selected: Set<String> = emptySet(),
+    onSelect: (TaskRecord) -> Unit = {},
     footer: LazyListScope.() -> Unit = {},
 ) {
+    val tap: (TaskRecord) -> Unit = { if (selected.isNotEmpty()) onSelect(it) else onOpen(it) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var order by remember { mutableStateOf(groups.map { it.key }) }
@@ -163,19 +167,21 @@ fun TaskListContent(
                             }
                         } else null
                         if (todoStyle) {
-                            TodoRowView(g, if (showListName) lists[g.rec.listHref]?.name else null, g.uid in myDay, onOpen, onToggle, onStar, handle)
+                            TodoRowView(g, if (showListName) lists[g.rec.listHref]?.name else null, g.uid in myDay, tap, onToggle, onStar, handle, g.key in selected, onSelect)
                         } else TaskRowView(
                             rec = g.rec,
                             listName = if (showListName) lists[g.rec.listHref]?.name else null,
                             indent = false,
-                            onOpen = onOpen,
+                            onOpen = tap,
                             onToggle = onToggle,
                             handle = handle,
+                            selected = g.key in selected,
+                            onLongPress = onSelect,
                         )
                     }
                     if (!todoStyle) for (child in g.children) {
                         SwipeRow(child, onDelete) {
-                            TaskRowView(rec = child, listName = null, indent = true, onOpen = onOpen, onToggle = onToggle, handle = null)
+                            TaskRowView(rec = child, listName = null, indent = true, onOpen = tap, onToggle = onToggle, handle = null, selected = child.id in selected, onLongPress = onSelect)
                         }
                     }
                 }
@@ -184,6 +190,11 @@ fun TaskListContent(
         footer()
     }
 }
+
+/** Markierter Eintrag: Hintergrund in der Akzentfarbe (wie am Mac). */
+@Composable
+fun Modifier.selectionBackground(selected: Boolean): Modifier =
+    if (selected) background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)) else this
 
 @Composable
 private fun DragHandle(onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit) {
@@ -238,6 +249,8 @@ fun TaskRowView(
     onOpen: (TaskRecord) -> Unit,
     onToggle: (TaskRecord) -> Unit,
     handle: (@Composable () -> Unit)?,
+    selected: Boolean = false,
+    onLongPress: (TaskRecord) -> Unit = {},
 ) {
     val colors = MaterialTheme.listwerk
     val item = rec.item
@@ -246,7 +259,8 @@ fun TaskRowView(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable { onOpen(rec) }
+            .selectionBackground(selected)
+            .combinedClickable(onLongClick = { onLongPress(rec) }) { onOpen(rec) }
             .padding(start = if (indent) 36.dp else 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

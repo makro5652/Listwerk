@@ -236,4 +236,95 @@ abstract class StoreContractTest {
         assertEquals(5000, all.size)
         assertTrue(allMs < 5000)
     }
+
+    // MARK: Rückgängig (Momentaufnahmen), wie UndoSnapshotTests.swift
+
+    @Test
+    fun undoEditRestoresPreviousText() {
+        val (store, list) = makeStore()
+        store.save(todo("Alt"), list, testNow)
+        val before = store.snapshot(listOf("alt"), list)
+        store.save(assertNotNull(store.record("alt", list)).item.copy(title = "Neu"), list, testNow)
+        store.restore(before)
+        assertEquals("Alt", store.record("alt", list)?.item?.title)
+    }
+
+    @Test
+    fun undoAddRemovesNeverUploadedEntry() {
+        val (store, list) = makeStore()
+        val before = store.snapshot(listOf("neu"), list)
+        assertEquals(listOf("neu"), before.uids, "auch Nicht-Vorhandenes wird gemerkt")
+        store.save(todo("Neu"), list, testNow)
+        store.restore(before)
+        assertNull(store.record("neu", list), "nie hochgeladen: ganz weg")
+    }
+
+    @Test
+    fun undoDeleteBringsBackUploadedEntryWithSubtasks() {
+        val (store, list) = makeStore()
+        val rec = store.save(todo("Eltern"), list, testNow)
+        store.save(todo("Kind") { it.copy(parentUID = "eltern") }, list, testNow)
+        store.markSynced("eltern", list, "${list}eltern.ics", "\"1\"", rec.ics)
+        val before = store.snapshot(listOf("eltern"), list)
+        assertEquals(setOf("eltern", "kind"), before.uids.toSet())
+        store.delete("eltern", list)
+        assertTrue(store.tasks(list).none { !it.isDeleted })
+        store.restore(before)
+        assertEquals(setOf("Eltern", "Kind"), store.tasks(list).filter { !it.isDeleted }.map { it.item.title }.toSet())
+        assertEquals("${list}eltern.ics", store.record("eltern", list)?.href, "Server-Pfad bleibt, damit kein Duplikat entsteht")
+        assertTrue(store.record("eltern", list)?.isDirty == true)
+    }
+
+    @Test
+    fun redoAfterUndo() {
+        val (store, list) = makeStore()
+        store.save(todo("A"), list, testNow)
+        val before = store.snapshot(listOf("a"), list)
+        store.save(assertNotNull(store.record("a", list)).item.copy(isCompleted = true), list, testNow)
+        val after = store.snapshot(before.uids, list)
+        store.restore(before)
+        assertEquals(false, store.record("a", list)?.item?.isCompleted)
+        store.restore(after)
+        assertEquals(true, store.record("a", list)?.item?.isCompleted)
+    }
+
+    // MARK: Sicherung (gleiches Format wie am Mac)
+
+    @Test
+    fun backupRoundTripAndReimportDoesNotDuplicate() {
+        val (store, list) = makeStore()
+        store.save(todo("Eins") { it.copy(notes = "n", due = ICalDate.day(2026, 12, 1)) }, list, testNow)
+        store.save(todo("Kind") { it.copy(parentUID = "eins") }, list, testNow)
+        val json = store.exportBackup(testNow)
+        assertTrue(json.contains("\"format\": \"listwerk-backup\""))
+        val other = Store(newBackend())
+        assertEquals(1 to 2, other.importBackup(json, Store.LOCAL_HOME))
+        assertEquals(1 to 2, other.importBackup(json, Store.LOCAL_HOME), "zweiter Import zählt, verdoppelt aber nichts")
+        val l = other.lists().single()
+        assertEquals("Arbeit", l.name)
+        assertEquals(setOf("Eins", "Kind"), other.tasks(l.href).map { it.item.title }.toSet())
+        assertEquals("n", other.record("eins", l.href)?.item?.notes)
+    }
+
+    @Test
+    fun importRejectsOtherJson() {
+        val (store, _) = makeStore()
+        kotlin.test.assertFailsWith<BackupException> { store.importBackup("""{"format":"anders"}""", Store.LOCAL_HOME) }
+        kotlin.test.assertFailsWith<BackupException> { store.importBackup("kein json", Store.LOCAL_HOME) }
+    }
+
+    /** Eine echte Sicherung vom Mac (Backup.swift, sortedKeys, ISO-8601-Datum) wird gelesen. */
+    @Test
+    fun importsMacBackup() {
+        val (store, _) = makeStore()
+        val mac = """{
+          "exported" : "2026-11-21T12:00:00Z", "format" : "listwerk-backup",
+          "lists" : [ { "color" : "#1e66f5", "name" : "Schule",
+            "tasks" : [ "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Listwerk//DE\r\nBEGIN:VTODO\r\nUID:mac-1\r\nSUMMARY:Vom Mac\r\nDUE;VALUE=DATE:20261201\r\nEND:VTODO\r\nEND:VCALENDAR\r\n" ] } ],
+          "version" : 1 }"""
+        assertEquals(1 to 1, store.importBackup(mac, Store.LOCAL_HOME))
+        val l = store.lists().first { it.name == "Schule" }
+        assertEquals("#1e66f5", l.color)
+        assertEquals(ICalDate.day(2026, 12, 1), store.record("mac-1", l.href)?.item?.due)
+    }
 }

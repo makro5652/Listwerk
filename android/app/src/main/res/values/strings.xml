@@ -169,7 +169,7 @@
     <string name="sort_importance">Importance</string>
     <string name="sort_due">Due date</string>
     <string name="sort_alpha">Alphabetically</string>
-    <string name="sort_created">Creation date</string>
+    <string name="sort_created">Newest first</string>
     <string name="steps_count">%1$d of %2$d</string>
     <string name="add_task">Add a task</string>
     <string name="add_to_my_day">Add to “My Day”</string>
@@ -182,11 +182,39 @@
     <string name="repeat_yearly">Yearly</string>
     <string name="arrange_lists">Arrange lists</string>
     <string name="favorite_list">Favorite</string>
-    <string name="favorite_hint">The favorite list (star) opens on start.</string>
+    <string name="favorite_hint">The favorite list (star) moves to the top and opens on start.</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="finish">Done</string>
     <!-- Language -->
     <string name="settings_language">Sprache / Language</string>
     <string name="drag_to_reorder">Drag to reorder</string>
+    <!-- 0.6: Rückgängig, Mehrfachauswahl, Sicherung, PDF, Planwerk in „Geplant“ -->
+    <string name="start_list_top">Top list</string>
+    <string name="move_to">Move to …</string>
+    <string name="done_snackbar">“%1$s” completed</string>
+    <string name="done_many_snackbar">%1$d tasks completed</string>
+    <string name="reopened_snackbar">“%1$s” reopened</string>
+    <string name="reopened_many_snackbar">%1$d tasks reopened</string>
+    <string name="deleted_many_snackbar">%1$d tasks deleted</string>
+    <string name="moved_snackbar">%1$d moved to “%2$s”</string>
+    <string name="important_many_snackbar">%1$d marked important</string>
+    <string name="unimportant_many_snackbar">%1$d no longer important</string>
+    <plurals name="selected_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="planwerk_complete_failed">Planwerk: completing failed (%1$s). Can the token write?</string>
+    <string name="planwerk_readonly">Planwerk task: edit it in Planwerk, here you can only complete it.</string>
+    <string name="settings_backup">Backup and printing</string>
+    <string name="backup_export">Back up all lists (JSON) …</string>
+    <string name="backup_import">Import backup …</string>
+    <string name="pdf_all">Print all lists as PDF …</string>
+    <string name="pdf_current">Export as PDF …</string>
+    <string name="backup_hint">The backup uses the same format as on the Mac. Importing adds lists and never deletes anything.</string>
+    <string name="backup_saved">Backup saved.</string>
+    <string name="backup_imported">Imported %1$d list(s) with %2$d tasks.</string>
+    <string name="backup_invalid">This file is not a Listwerk backup.</string>
+    <string name="pdf_saved">PDF saved.</string>
+    <string name="file_failed">File failed: %1$s</string>
 </resources>

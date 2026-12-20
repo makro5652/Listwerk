@@ -18,8 +18,12 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Rückgängig-Marke für „Löschen“: der Eintrag samt Unteraufgaben. */
-class DeleteUndo(val listHref: String, val items: List<TodoItem>)
+/** Rückgängig-Marke: vorheriger Zustand (Momentaufnahmen) oder ein Verschieben, das zurückverschoben wird. */
+sealed interface Undo {
+    class Restore(val snapshots: List<Store.Snapshot>) : Undo
+    /** Zurückverschieben statt neu anlegen, damit auf dem Server kein Duplikat entsteht. */
+    class Move(val back: List<Pair<String, String>>, val to: String) : Undo
+}
 
 /**
  * Einzige Schreibstelle der Oberfläche. Jede Änderung geht in den lokalen Speicher; danach werden Abgleich (gebündelt),
@@ -111,57 +115,88 @@ class Repository(private val c: AppContainer) {
         changed(delayMs = 2500)
     }
 
-    suspend fun setDone(listHref: String, uid: String, done: Boolean) {
-        io {
-            val rec = store.record(uid, listHref) ?: return@io
-            val item = rec.item
-            if (item.isCompleted == done) return@io
-            // Wiederkehrend (wie To Do): dieser Eintrag wird erledigt, ein neuer mit dem nächsten Termin entsteht.
-            val due = item.due
-            val nextDay = if (done && due != null) item.recurrence?.let { Recurrence.next(it, due.localDay(java.time.ZoneId.systemDefault())) } else null
-            if (nextDay != null && due != null) {
-                store.save(
-                    item.copy(
-                        uid = java.util.UUID.randomUUID().toString().lowercase(), due = Recurrence.shift(due, nextDay),
-                        start = null, created = null, lastModified = null, attachments = emptyList(),
-                        reminders = item.reminders.filter { it.trigger is app.listwerk.core.ReminderTrigger.Relative }.map { it.copy() },
-                    ),
-                    listHref,
-                )
-            }
-            store.save(
-                item.copy(
-                    recurrence = if (nextDay != null) null else item.recurrence,
-                    isCompleted = done,
-                    completedAt = if (done) java.time.Instant.now() else null,
-                    percentComplete = if (done) 100 else 0,
-                ),
-                listHref,
-            )
-        }
-        changed(delayMs = 1500)
-    }
-
-    suspend fun toggleDone(rec: TaskRecord) = setDone(rec.listHref, rec.item.uid, !rec.item.isCompleted)
-
-    suspend fun delete(listHref: String, uid: String): DeleteUndo {
+    /** Merkt den Zustand der genannten Einträge (je Liste), führt [block] aus und liefert die Rückgängig-Marke. */
+    private suspend fun undoable(recs: List<TaskRecord>, extra: Map<String, List<String>> = emptyMap(), delayMs: Long, block: () -> Unit): Undo {
+        val targets = recs.groupBy({ it.listHref }, { it.item.uid }).toMutableMap()
+        for ((l, uids) in extra) targets[l] = targets[l].orEmpty() + uids
         val undo = io {
-            val family = store.family(uid, listHref)
-            store.delete(uid, listHref)
-            DeleteUndo(listHref, family)
+            val snaps = targets.map { (l, uids) -> store.snapshot(uids, l) }
+            block()
+            Undo.Restore(snaps)
         }
-        changed(delayMs = 4000) // Zeit für „Rückgängig“, bevor der Abgleich löscht
+        changed(delayMs)
         return undo
     }
 
-    suspend fun restore(undo: DeleteUndo) {
-        io { store.restore(undo.items, undo.listHref) }
+    /**
+     * Erledigt/offen für einen oder mehrere Einträge. Wiederkehrende (wie To Do): der Eintrag wird erledigt,
+     * ein neuer mit dem nächsten Termin entsteht. Liefert null, wenn sich nichts ändert.
+     */
+    suspend fun setDone(recs: List<TaskRecord>, done: Boolean): Undo? {
+        val changing = recs.filter { it.item.isCompleted != done }
+        if (changing.isEmpty()) return null
+        val copies = changing.associate { rec ->
+            val item = rec.item
+            val due = item.due
+            val nextDay = if (done && due != null) item.recurrence?.let { Recurrence.next(it, due.localDay(java.time.ZoneId.systemDefault())) } else null
+            rec.id to if (nextDay != null && due != null) item.copy(
+                uid = java.util.UUID.randomUUID().toString().lowercase(), due = Recurrence.shift(due, nextDay),
+                start = null, created = null, lastModified = null, attachments = emptyList(),
+                reminders = item.reminders.filter { it.trigger is app.listwerk.core.ReminderTrigger.Relative }.map { it.copy() },
+            ) else null
+        }
+        val extra = changing.mapNotNull { r -> copies[r.id]?.let { r.listHref to it.uid } }.groupBy({ it.first }, { it.second })
+        return undoable(changing, extra, delayMs = 4000) {
+            for (rec in changing) {
+                val copy = copies[rec.id]
+                if (copy != null) store.save(copy, rec.listHref)
+                store.save(
+                    rec.item.copy(
+                        recurrence = if (copy != null) null else rec.item.recurrence,
+                        isCompleted = done,
+                        completedAt = if (done) java.time.Instant.now() else null,
+                        percentComplete = if (done) 100 else 0,
+                    ),
+                    rec.listHref,
+                )
+            }
+        }
+    }
+
+    /** Widget und Erinnerung: Eintrag per Liste und UID abhaken. */
+    suspend fun setDone(listHref: String, uid: String, done: Boolean) {
+        val rec = io { store.record(uid, listHref) }?.takeIf { !it.isDeleted } ?: return
+        setDone(listOf(rec), done)
+    }
+
+    suspend fun toggleDone(rec: TaskRecord): Undo? = setDone(listOf(rec), !rec.item.isCompleted)
+
+    /** Wichtig (Stern) für mehrere: Priorität 1 bzw. 0. */
+    suspend fun setImportant(recs: List<TaskRecord>, important: Boolean): Undo =
+        undoable(recs, delayMs = 2500) {
+            for (rec in recs) store.save(rec.item.copy(priority = if (important) 1 else 0), rec.listHref)
+        }
+
+    // 4 s: Zeit für „Rückgängig“, bevor der Abgleich löscht
+    suspend fun delete(recs: List<TaskRecord>): Undo =
+        undoable(recs, delayMs = 4000) { for (rec in recs) store.delete(rec.item.uid, rec.listHref) }
+
+    suspend fun undo(undo: Undo) {
+        io {
+            when (undo) {
+                is Undo.Restore -> undo.snapshots.forEach { store.restore(it) }
+                is Undo.Move -> undo.back.forEach { (uid, from) -> store.move(uid, undo.to, from) }
+            }
+        }
         changed(delayMs = 1500)
     }
 
-    suspend fun move(uid: String, from: String, to: String) {
-        io { store.move(uid, from, to) }
+    suspend fun move(recs: List<TaskRecord>, to: String): Undo? {
+        val moving = recs.filter { it.listHref != to }
+        if (moving.isEmpty()) return null
+        io { for (r in moving) store.move(r.item.uid, r.listHref, to) }
         changed(delayMs = 1500)
+        return Undo.Move(moving.map { it.item.uid to it.listHref }, to)
     }
 
     suspend fun reorder(uid: String, listHref: String, afterUid: String?) {

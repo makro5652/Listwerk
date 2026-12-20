@@ -19,6 +19,8 @@ import app.listwerk.core.CalDAVClient
 import app.listwerk.core.DavError
 import app.listwerk.core.PlanwerkClient
 import app.listwerk.core.PlanwerkLinkCache
+import app.listwerk.core.PlanwerkTask
+import app.listwerk.core.TaskRecord
 import app.listwerk.core.SyncEngine
 import app.listwerk.core.SyncNotConfigured
 import app.listwerk.core.SyncReport
@@ -133,6 +135,8 @@ class SyncRunner(private val c: AppContainer) {
             }
             c.planwerkLinks.value = links.associateBy { it.listPath }
             c.prefs.savePlanwerkLinks(links)
+            // Aufgaben aus Projekten mit eigener Nextcloud-Liste kommen schon über den Abgleich.
+            cache.state?.let { st -> c.planwerkTasks.value = st.plannedRecords(withContext(Dispatchers.IO) { c.store.lists() }.map { it.href }.toSet()) }
             // Planwerk soll Änderungen aus Nextcloud zeitnah übernehmen, wenn wir in eine verknüpfte Liste geschrieben haben.
             if (report.pushed > 0 && links.isNotEmpty()) connector.triggerNextcloudSync()
             null
@@ -140,6 +144,25 @@ class SyncRunner(private val c: AppContainer) {
             throw e
         } catch (e: Exception) {
             app.getString(R.string.planwerk_unreachable)
+        }
+    }
+
+    /** Planwerk-Aufgabe abhaken: sofort ausblenden, bei Fehler zurückholen. Gibt eine Fehlermeldung zurück oder null. */
+    suspend fun completePlanwerk(rec: TaskRecord): String? {
+        val id = PlanwerkTask.taskID(rec) ?: return null
+        val url = c.prefs.planwerkUrl
+        val token = withContext(Dispatchers.IO) { c.secrets.get(PLANWERK_TOKEN) }
+        if (url.isBlank() || token.isNullOrBlank()) return app.getString(R.string.planwerk_unreachable)
+        c.planwerkTasks.value = c.planwerkTasks.value.filter { it.id != rec.id }
+        return try {
+            PlanwerkClient(url, token, c.transport).setDone(id, true)
+            planwerkCache?.second?.invalidate()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            c.planwerkTasks.value = c.planwerkTasks.value + rec
+            app.getString(R.string.planwerk_complete_failed, e.message ?: "")
         }
     }
 

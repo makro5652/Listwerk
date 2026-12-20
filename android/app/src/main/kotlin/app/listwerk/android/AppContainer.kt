@@ -36,6 +36,8 @@ class AppContainer(val app: Application) {
     }
     val syncStatus = MutableStateFlow(SyncStatus())
     val planwerkLinks = MutableStateFlow<Map<String, PlanwerkLink>>(emptyMap())
+    /** Offene, terminierte Planwerk-Aufgaben für „Geplant“ (schreibgeschützt, abhakbar). */
+    val planwerkTasks = MutableStateFlow<List<app.listwerk.core.TaskRecord>>(emptyList())
     val reminders by lazy { ReminderScheduler(app, this) }
     val widgets by lazy { WidgetUpdater(app) }
     val sync by lazy { SyncRunner(this) }

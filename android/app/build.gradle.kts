@@ -15,8 +15,8 @@ android {
         applicationId = "app.listwerk.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         // Nur die Sprachen, die die App tatsächlich mitbringt (Englisch als Standard, Deutsch); schlankere APK.
         resourceConfigurations += listOf("en", "de")
     }

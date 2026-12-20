@@ -7,7 +7,7 @@ import app.listwerk.android.R
 import app.listwerk.android.SyncStatus
 import app.listwerk.android.container
 import app.listwerk.android.data.AppPrefs
-import app.listwerk.android.sync.DeleteUndo
+import app.listwerk.android.sync.Undo
 import app.listwerk.android.sync.SyncRunner
 import app.listwerk.core.Account
 import app.listwerk.core.CalDAVClient
@@ -16,6 +16,9 @@ import app.listwerk.core.ICalDate
 import app.listwerk.core.LoginFlowV2
 import app.listwerk.core.PlanwerkClient
 import app.listwerk.core.PlanwerkLink
+import app.listwerk.core.PlanwerkTask
+import app.listwerk.core.exportBackup
+import app.listwerk.core.importBackup
 import app.listwerk.core.TaskList
 import app.listwerk.core.TaskRecord
 import app.listwerk.core.TodoItem
@@ -57,7 +60,8 @@ sealed interface LoginState {
 
 sealed interface UiEvent {
     data class OpenUrl(val url: String) : UiEvent
-    data class Undo(val undo: DeleteUndo, val title: String) : UiEvent
+    /** Snackbar mit „Rückgängig“; [text] beschreibt, was passiert ist. */
+    data class Undoable(val undo: Undo, val text: String) : UiEvent
     data class Message(val text: String) : UiEvent
 }
 
@@ -71,7 +75,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val signedIn = MutableStateFlow(prefs.signedIn)
     val onboarded = MutableStateFlow(prefs.onboarded)
     val layout = MutableStateFlow(prefs.layout)
-    val sortMode = MutableStateFlow(runCatching { SortMode.valueOf(prefs.sortMode) }.getOrDefault(SortMode.MANUAL))
+    val sortMode = MutableStateFlow(runCatching { SortMode.valueOf(prefs.sortMode) }.getOrDefault(SortMode.CREATED))
     val search = MutableStateFlow("")
     val myDay = MutableStateFlow(prefs.myDay)
     val screen = MutableStateFlow(Screen.MAIN)
@@ -85,7 +89,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Gewählte Liste (Href) oder [AppPrefs.ALL]. Beim Start die zuletzt benutzte. */
     val selection = MutableStateFlow(
-        prefs.startList.let { if (it == AppPrefs.START_LAST) prefs.lastList ?: AppPrefs.ALL else it },
+        prefs.startList.let {
+            when (it) {
+                AppPrefs.START_LAST -> prefs.lastList ?: AppPrefs.ALL
+                AppPrefs.START_TOP -> AppPrefs.ALL   // wird gesetzt, sobald die Listen gelesen sind (init)
+                else -> it
+            }
+        },
     )
 
     /** In den Einstellungen gewählte Startliste ([AppPrefs.START_LAST], [AppPrefs.ALL] oder Href). */
@@ -105,12 +115,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val everything: StateFlow<List<TaskRecord>> = repo.tasks(AppPrefs.ALL).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Offene Einträge je intelligenter Liste. */
-    val smartCounts: StateFlow<Map<String, Int>> = combine(everything, myDay) { all, md ->
+    val smartCounts: StateFlow<Map<String, Int>> = combine(everything, myDay, c.planwerkTasks) { all, md, pw ->
         val open = all.filter { it.item.parentUID == null && !it.item.isCompleted }
         mapOf(
             AppPrefs.MY_DAY to open.count { matches(AppPrefs.MY_DAY, it, md) },
             AppPrefs.IMPORTANT to open.count { matches(AppPrefs.IMPORTANT, it, md) },
-            AppPrefs.PLANNED to open.count { matches(AppPrefs.PLANNED, it, md) },
+            AppPrefs.PLANNED to open.count { matches(AppPrefs.PLANNED, it, md) } + pw.size,
             AppPrefs.ALL to open.size,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -123,7 +133,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else -> true
     }
 
-    private val rawTasks: Flow<List<TaskRecord>> = selection.flatMapLatest { repo.tasks(it) }
+    /** Planwerk-Aufgaben erscheinen wie am Mac nur in „Geplant“. */
+    private val rawTasks: Flow<List<TaskRecord>> = selection.flatMapLatest { sel ->
+        if (sel == AppPrefs.PLANNED) combine(repo.tasks(sel), c.planwerkTasks) { own, pw -> own + pw } else repo.tasks(sel)
+    }
 
     val groups: StateFlow<List<TaskGroup>?> = combine(
         combine(rawTasks, selection, myDay, ::Triple),
@@ -147,7 +160,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             SortMode.IMPORTANCE -> tops.sortedBy { if (it.item.priority == 0) 10 else it.item.priority }
             SortMode.DUE -> tops.sortedWith(compareBy(nullsLast()) { it.item.due?.valueString })
             SortMode.ALPHA -> tops.sortedBy { it.item.title.lowercase() }
-            SortMode.CREATED -> tops.sortedByDescending { it.item.created }
+            // „Geplant“ bleibt nach Termin geordnet; sonst zuletzt Hinzugefügtes oben (ohne CREATED: letzte Änderung).
+            SortMode.CREATED -> if (sel == AppPrefs.PLANNED) tops.sortedWith(compareBy(nullsLast()) { it.item.due?.valueString })
+                else tops.sortedByDescending { it.item.created ?: it.item.lastModified }
         }
         tops.map { TaskGroup(it, byParent[it.item.uid].orEmpty()) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -167,7 +182,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val l = lists.filterNotNull().first()
             // Gewählte Startliste existiert nicht mehr (gelöscht, Konto gewechselt): zurück auf „zuletzt benutzte“.
             val start = startList.value
-            if (start != AppPrefs.START_LAST && !AppPrefs.isSmart(start) && l.none { it.href == start }) setStartList(AppPrefs.START_LAST)
+            if (start != AppPrefs.START_LAST && start != AppPrefs.START_TOP && !AppPrefs.isSmart(start) && l.none { it.href == start }) setStartList(AppPrefs.START_TOP)
+            if (startList.value == AppPrefs.START_TOP) l.firstOrNull()?.let { select(it.href) }
             if (!AppPrefs.isSmart(selection.value) && l.none { it.href == selection.value }) {
                 select(l.firstOrNull()?.href ?: AppPrefs.ALL)
             }
@@ -181,6 +197,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // MARK: Auswahl und Anzeige
 
     fun select(href: String) {
+        selected.value = emptySet()
         selection.value = href
         prefs.lastList = href
         search.value = ""
@@ -195,7 +212,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setStartList(value: String) { startList.value = value; prefs.startList = value }
 
     /** Favorit = feste Startliste; nochmal tippen hebt ihn auf. */
-    fun toggleFavorite(href: String) = setStartList(if (startList.value == href) AppPrefs.START_LAST else href)
+    /** Favorit wie am Mac: rückt an die oberste Stelle und öffnet damit beim Start; nochmal tippen hebt ihn auf. */
+    fun toggleFavorite(href: String) {
+        if (startList.value == href) { setStartList(AppPrefs.START_TOP); return }
+        setStartList(href)
+        lists.value?.indexOfFirst { it.href == href }?.takeIf { it > 0 }?.let { i -> lists.value?.get(i)?.let { moveList(it, -i) } }
+    }
 
     fun moveList(list: TaskList, by: Int) {
         val order = lists.value.orEmpty().map { it.href }.toMutableList()
@@ -221,9 +243,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Stern wie in To Do: hohe Priorität an/aus. */
-    fun toggleImportant(rec: TaskRecord) = save(rec.item.copy(priority = if (rec.item.priority in 1..4) 0 else 1), rec.listHref)
+    fun toggleImportant(rec: TaskRecord) = if (PlanwerkTask.isPlanwerk(rec)) Unit else save(rec.item.copy(priority = if (rec.item.priority in 1..4) 0 else 1), rec.listHref)
 
-    fun openDetail(rec: TaskRecord) { detail.value = rec.listHref to rec.item.uid }
+    fun openDetail(rec: TaskRecord) {
+        if (PlanwerkTask.isPlanwerk(rec)) { events.tryEmit(UiEvent.Message(c.app.getString(R.string.planwerk_readonly))); return }
+        detail.value = rec.listHref to rec.item.uid
+    }
     fun openDetail(listHref: String, uid: String) { detail.value = listHref to uid }
     fun closeDetail() { detail.value = null }
     fun recordFlow(listHref: String, uid: String): Flow<TaskRecord?> = repo.record(listHref, uid)
@@ -255,22 +280,135 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun save(item: TodoItem, listHref: String) { viewModelScope.launch { repo.save(item, listHref) } }
 
-    fun toggleDone(rec: TaskRecord) { viewModelScope.launch { repo.toggleDone(rec) } }
+    fun toggleDone(rec: TaskRecord) = setDone(listOf(rec), !rec.item.isCompleted)
 
-    fun delete(rec: TaskRecord) {
+    private fun title(rec: TaskRecord) = rec.item.title.ifEmpty { c.app.getString(R.string.untitled) }
+
+    /** Beschreibung für die Snackbar: Titel bei einem Eintrag, sonst die Anzahl. */
+    private fun describe(recs: List<TaskRecord>, one: Int, many: Int) =
+        if (recs.size == 1) c.app.getString(one, title(recs[0])) else c.app.getString(many, recs.size)
+
+    /** Erledigt/offen; mehrere: sind alle erledigt, werden alle wieder geöffnet, sonst alle erledigt. */
+    fun setDone(all: List<TaskRecord>, done: Boolean = !all.all { it.item.isCompleted }) {
+        // Planwerk-Aufgaben werden in Planwerk abgehakt (ohne Rückgängig, wie am Mac).
+        for (pw in all.filter(PlanwerkTask::isPlanwerk)) viewModelScope.launch {
+            c.sync.completePlanwerk(pw)?.let { events.emit(UiEvent.Message(it)) }
+        }
+        val recs = all.filterNot(PlanwerkTask::isPlanwerk)
+        if (recs.isEmpty()) return
         viewModelScope.launch {
-            val undo = repo.delete(rec.listHref, rec.item.uid)
-            events.emit(UiEvent.Undo(undo, rec.item.title))
+            val undo = repo.setDone(recs, done) ?: return@launch
+            val text = if (done) describe(recs, R.string.done_snackbar, R.string.done_many_snackbar)
+            else describe(recs, R.string.reopened_snackbar, R.string.reopened_many_snackbar)
+            events.emit(UiEvent.Undoable(undo, text))
         }
     }
 
-    fun undo(undo: DeleteUndo) { viewModelScope.launch { repo.restore(undo) } }
+    fun delete(rec: TaskRecord) = delete(listOf(rec))
 
-    fun move(rec: TaskRecord, to: String) {
+    fun delete(all: List<TaskRecord>) {
+        val recs = all.filterNot(PlanwerkTask::isPlanwerk)
+        if (recs.isEmpty()) return
         viewModelScope.launch {
-            repo.move(rec.item.uid, rec.listHref, to)
-            if (detail.value?.second == rec.item.uid) detail.value = to to rec.item.uid
+            val undo = repo.delete(recs)
+            if (detail.value?.let { d -> recs.any { it.listHref == d.first && it.item.uid == d.second } } == true) closeDetail()
+            events.emit(UiEvent.Undoable(undo, describe(recs, R.string.deleted_snackbar, R.string.deleted_many_snackbar)))
         }
+    }
+
+    fun undo(undo: Undo) { viewModelScope.launch { repo.undo(undo) } }
+
+    fun move(rec: TaskRecord, to: String) = move(listOf(rec), to)
+
+    fun move(all: List<TaskRecord>, to: String) {
+        val recs = all.filterNot(PlanwerkTask::isPlanwerk)
+        viewModelScope.launch {
+            val undo = repo.move(recs, to) ?: return@launch
+            detail.value?.let { d -> if (recs.any { it.item.uid == d.second && it.listHref == d.first }) detail.value = to to d.second }
+            val name = lists.value?.firstOrNull { it.href == to }?.name.orEmpty()
+            events.emit(UiEvent.Undoable(undo, c.app.getString(R.string.moved_snackbar, recs.size, name)))
+        }
+    }
+
+    // MARK: Sicherung und PDF
+
+    /** Alle Listen als JSON (gleiches Format wie am Mac) in die gewählte Datei. */
+    fun exportBackup(uri: android.net.Uri) = io(R.string.backup_saved) {
+        val text = c.store.exportBackup()
+        c.app.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
+        null
+    }
+
+    fun importBackup(uri: android.net.Uri) = io(R.string.backup_imported) {
+        val text = c.app.contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) }
+        val home = c.store.account()?.homePath ?: app.listwerk.core.Store.LOCAL_HOME
+        val (lists, tasks) = c.store.importBackup(text, home)
+        c.sync.schedule(800); c.widgets.update()
+        arrayOf(lists, tasks)
+    }
+
+    /** Abhakliste: alle Listen ([current] = false) oder die angezeigte Ansicht. */
+    fun exportPdf(uri: android.net.Uri, current: Boolean) = io(R.string.pdf_saved) {
+        val sections = if (current) {
+            val title = currentList.value?.name ?: c.app.getString(R.string.app_name)
+            listOf(app.listwerk.android.export.PdfExport.Section(title, groups.value.orEmpty().flatMap { listOf(it.rec) + it.children }))
+        } else c.store.lists().map { app.listwerk.android.export.PdfExport.Section(it.name, c.store.tasks(it.href)) }
+        c.app.contentResolver.openOutputStream(uri)!!.use { app.listwerk.android.export.PdfExport.write(sections, it) }
+        null
+    }
+
+    /** Datei-Arbeit im Hintergrund, danach Meldung [ok] (mit Formatargumenten aus [block]) oder Fehler. */
+    private fun io(ok: Int, block: () -> Array<Any>?) {
+        viewModelScope.launch {
+            val msg = try {
+                val args = withContext(Dispatchers.IO) { block() }
+                if (args == null) c.app.getString(ok) else c.app.getString(ok, *args)
+            } catch (e: CancellationException) { throw e } catch (e: app.listwerk.core.BackupException) {
+                c.app.getString(R.string.backup_invalid)
+            } catch (e: Exception) {
+                c.app.getString(R.string.file_failed, e.message ?: e.javaClass.simpleName)
+            }
+            events.emit(UiEvent.Message(msg))
+        }
+    }
+
+    // MARK: Mehrfachauswahl (langes Drücken)
+
+    /** Markierte Einträge (Schlüssel [TaskRecord.id]). Nicht leer = Auswahlmodus. */
+    val selected = MutableStateFlow<Set<String>>(emptySet())
+
+    fun toggleSelected(rec: TaskRecord) {
+        selected.value = selected.value.let { if (rec.id in it) it - rec.id else it + rec.id }
+    }
+
+    fun clearSelection() { selected.value = emptySet() }
+
+    /** Markierte, noch sichtbare Einträge (Haupt- und Unterebene). */
+    fun selectedRecords(): List<TaskRecord> {
+        val ids = selected.value
+        return groups.value.orEmpty().flatMap { listOf(it.rec) + it.children }.filter { it.id in ids }
+    }
+
+    fun doneSelected() { setDone(selectedRecords()); clearSelection() }
+    fun deleteSelected() { delete(selectedRecords()); clearSelection() }
+    fun moveSelected(to: String) { move(selectedRecords(), to); clearSelection() }
+
+    fun importantSelected() {
+        val recs = selectedRecords().filterNot(PlanwerkTask::isPlanwerk)
+        if (recs.isEmpty()) return
+        val important = !recs.all { it.item.priority in 1..4 }
+        viewModelScope.launch {
+            val undo = repo.setImportant(recs, important)
+            events.emit(UiEvent.Undoable(undo, c.app.getString(if (important) R.string.important_many_snackbar else R.string.unimportant_many_snackbar, recs.size)))
+        }
+        clearSelection()
+    }
+
+    fun myDaySelected() {
+        val recs = selectedRecords()
+        val add = !recs.all { it.item.uid in myDay.value }
+        for (r in recs) if ((r.item.uid in myDay.value) != add) toggleMyDay(r.item.uid)
+        clearSelection()
     }
 
     fun reorder(uid: String, afterUid: String?) {
@@ -294,7 +432,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repo.deleteList(list.href)
             if (selection.value == list.href) select(AppPrefs.ALL)
-            if (prefs.startList == list.href) setStartList(AppPrefs.START_LAST)
+            if (prefs.startList == list.href) setStartList(AppPrefs.START_TOP)
         }
     }
 

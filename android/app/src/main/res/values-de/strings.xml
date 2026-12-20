@@ -169,7 +169,7 @@
     <string name="sort_importance">Wichtigkeit</string>
     <string name="sort_due">Fälligkeitsdatum</string>
     <string name="sort_alpha">Alphabetisch</string>
-    <string name="sort_created">Erstellungsdatum</string>
+    <string name="sort_created">Neueste zuerst</string>
     <string name="steps_count">%1$d von %2$d</string>
     <string name="add_task">Aufgabe hinzufügen</string>
     <string name="add_to_my_day">Zu „Mein Tag“ hinzufügen</string>
@@ -182,11 +182,39 @@
     <string name="repeat_yearly">Jährlich</string>
     <string name="arrange_lists">Listen ordnen</string>
     <string name="favorite_list">Favorit</string>
-    <string name="favorite_hint">Die Favoritenliste (Stern) öffnet sich beim Start.</string>
+    <string name="favorite_hint">Die Favoritenliste (Stern) rückt nach oben und öffnet sich beim Start.</string>
     <string name="move_up">Nach oben</string>
     <string name="move_down">Nach unten</string>
     <string name="finish">Fertig</string>
     <!-- Sprache -->
     <string name="settings_language">Sprache / Language</string>
     <string name="drag_to_reorder">Ziehen zum Umsortieren</string>
+    <!-- 0.6: Rückgängig, Mehrfachauswahl, Sicherung, PDF, Planwerk in „Geplant“ -->
+    <string name="start_list_top">Oberste Liste</string>
+    <string name="move_to">Verschieben nach …</string>
+    <string name="done_snackbar">„%1$s“ erledigt</string>
+    <string name="done_many_snackbar">%1$d Einträge erledigt</string>
+    <string name="reopened_snackbar">„%1$s“ wieder geöffnet</string>
+    <string name="reopened_many_snackbar">%1$d Einträge wieder geöffnet</string>
+    <string name="deleted_many_snackbar">%1$d Einträge gelöscht</string>
+    <string name="moved_snackbar">%1$d nach „%2$s“ verschoben</string>
+    <string name="important_many_snackbar">%1$d als wichtig markiert</string>
+    <string name="unimportant_many_snackbar">%1$d nicht mehr wichtig</string>
+    <plurals name="selected_count">
+        <item quantity="one">%d ausgewählt</item>
+        <item quantity="other">%d ausgewählt</item>
+    </plurals>
+    <string name="planwerk_complete_failed">Planwerk: Abhaken fehlgeschlagen (%1$s). Darf der Token schreiben?</string>
+    <string name="planwerk_readonly">Planwerk-Aufgabe: in Planwerk bearbeiten, hier nur abhaken.</string>
+    <string name="settings_backup">Sicherung und Ausdruck</string>
+    <string name="backup_export">Alle Listen sichern (JSON) …</string>
+    <string name="backup_import">Sicherung importieren …</string>
+    <string name="pdf_all">Alle Listen als PDF zum Ausdrucken …</string>
+    <string name="pdf_current">Als PDF exportieren …</string>
+    <string name="backup_hint">Die Sicherung ist dasselbe Format wie am Mac. Beim Import werden Listen ergänzt, nichts wird gelöscht.</string>
+    <string name="backup_saved">Sicherung gespeichert.</string>
+    <string name="backup_imported">%1$d Liste(n) mit %2$d Einträgen importiert.</string>
+    <string name="backup_invalid">Die Datei ist keine Listwerk-Sicherung.</string>
+    <string name="pdf_saved">PDF gespeichert.</string>
+    <string name="file_failed">Datei fehlgeschlagen: %1$s</string>
 </resources>

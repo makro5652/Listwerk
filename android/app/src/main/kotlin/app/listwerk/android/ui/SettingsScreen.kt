@@ -1,5 +1,7 @@
 package app.listwerk.android.ui
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -132,6 +134,16 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
             StartListPicker(startList, allLists.orEmpty().map { it.href to it.name }, vm::setStartList)
 
+            Header(stringResource(R.string.settings_backup))
+            val today = java.time.LocalDate.now().toString()
+            val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::exportBackup) }
+            val openJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importBackup) }
+            val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let { u -> vm.exportPdf(u, current = false) } }
+            OutlinedButton(onClick = { saveJson.launch("ToDo-Listwerk-Sicherung $today.json") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_export)) }
+            OutlinedButton(onClick = { openJson.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.backup_import)) }
+            OutlinedButton(onClick = { savePdf.launch("ToDo-Listwerk $today.pdf") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.pdf_all)) }
+            Text(stringResource(R.string.backup_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Header(stringResource(R.string.settings_notifications))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
@@ -206,6 +218,7 @@ private fun StartListPicker(selected: String, lists: List<Pair<String, String>>,
     var open by remember { mutableStateOf(false) }
     val label = when (selected) {
         AppPrefs.START_LAST -> stringResource(R.string.start_list_last)
+        AppPrefs.START_TOP -> stringResource(R.string.start_list_top)
         AppPrefs.ALL -> stringResource(R.string.all_open)
         else -> lists.firstOrNull { it.first == selected }?.second ?: stringResource(R.string.start_list_last)
     }
@@ -214,6 +227,7 @@ private fun StartListPicker(selected: String, lists: List<Pair<String, String>>,
         Box {
             OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth()) { Text(label, Modifier.weight(1f)) }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.start_list_top)) }, onClick = { open = false; onSelect(AppPrefs.START_TOP) })
                 DropdownMenuItem(text = { Text(stringResource(R.string.start_list_last)) }, onClick = { open = false; onSelect(AppPrefs.START_LAST) })
                 DropdownMenuItem(text = { Text(stringResource(R.string.all_open)) }, onClick = { open = false; onSelect(AppPrefs.ALL) })
                 for ((href, name) in lists) DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onSelect(href) })

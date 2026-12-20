@@ -14,6 +14,15 @@ class AppPrefs(context: Context) {
     private val p: SharedPreferences = context.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
     private val widgets: SharedPreferences = context.applicationContext.getSharedPreferences("widgets", Context.MODE_PRIVATE)
 
+    init {
+        // Wie am Mac ab 0.5.1: Start mit der obersten Liste, neueste Einträge oben. Einmalig umstellen; feste Startlisten bleiben.
+        if (!p.getBoolean("v051", false)) {
+            val e = p.edit().putBoolean("v051", true).putString("sort", "CREATED")
+            if (p.getString("start_list", START_LAST) == START_LAST) e.putString("start_list", START_TOP)
+            e.apply()
+        }
+    }
+
     var themeId: String
         get() = p.getString("theme", "system") ?: "system"
         set(v) = p.edit().putString("theme", v).apply()
@@ -23,9 +32,9 @@ class AppPrefs(context: Context) {
         get() = p.getString("last_list", null)
         set(v) = p.edit().putString("last_list", v).apply()
 
-    /** Beim Start zu öffnende Liste: [START_LAST] (zuletzt benutzte), [ALL] oder der Href einer Liste. */
+    /** Beim Start zu öffnende Liste: [START_TOP] (oberste), [START_LAST] (zuletzt benutzte), [ALL] oder der Href einer Liste. */
     var startList: String
-        get() = p.getString("start_list", START_LAST) ?: START_LAST
+        get() = p.getString("start_list", START_TOP) ?: START_TOP
         set(v) = p.edit().putString("start_list", v).apply()
 
     /** Zuletzt gewählte Liste, in die geschrieben werden darf (Ziel des Eingabefelds unter „Alle offenen“). */
@@ -58,7 +67,7 @@ class AppPrefs(context: Context) {
 
     /** Sortierung der Einträge, siehe [app.listwerk.android.ui.SortMode]. */
     var sortMode: String
-        get() = p.getString("sort", "MANUAL") ?: "MANUAL"
+        get() = p.getString("sort", "CREATED") ?: "CREATED"
         set(v) = p.edit().putString("sort", v).apply()
 
     /** UIDs in „Mein Tag“; gilt nur für den Tag [myDayDate] (wie in To Do beginnt jeder Tag leer). Nur auf diesem Gerät. */
@@ -145,5 +154,7 @@ class AppPrefs(context: Context) {
 
         /** Platzhalter für „zuletzt benutzte Liste“ (kein gültiger Href). */
         const val START_LAST = "@last"
+        /** Platzhalter für „oberste Liste“ (Standard seit 0.5.1). */
+        const val START_TOP = "@top"
     }
 }

@@ -113,6 +113,8 @@ import java.time.LocalDate
 @Composable
 fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
     val colors = MaterialTheme.listwerk
+    val selectedIds by vm.selected.collectAsState()
+    BackHandler(enabled = selectedIds.isNotEmpty()) { vm.clearSelection() }
     val lists by vm.lists.collectAsState()
     val groups by vm.groups.collectAsState()
     val selection by vm.selection.collectAsState()
@@ -139,6 +141,7 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let { u -> vm.exportPdf(u, current = true) } }
     fun ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -149,12 +152,9 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
     LaunchedEffect(Unit) {
         vm.uiEvents.collect { ev ->
             when (ev) {
-                is UiEvent.Undo -> {
+                is UiEvent.Undoable -> {
                     snackbar.currentSnackbarData?.dismiss()
-                    val r = snackbar.showSnackbar(
-                        context.getString(R.string.deleted_snackbar, ev.title.ifEmpty { context.getString(R.string.untitled) }),
-                        actionLabel = context.getString(R.string.action_undo), duration = SnackbarDuration.Short,
-                    )
+                    val r = snackbar.showSnackbar(ev.text, actionLabel = context.getString(R.string.action_undo), duration = SnackbarDuration.Short)
                     if (r == SnackbarResult.ActionPerformed) vm.undo(ev.undo)
                 }
                 is UiEvent.Message -> snackbar.showSnackbar(ev.text)
@@ -188,7 +188,7 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
             containerColor = screenColor(),
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                TopAppBar(
+                if (selectedIds.isNotEmpty()) SelectionTopBar(vm, lists.orEmpty()) else TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             currentList?.color?.let { ColorDot(colors.entryColor(it), 12.dp); Spacer(Modifier.width(8.dp)) }
@@ -226,6 +226,9 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
                                 onClick = { menuOpen = false; vm.setShowCompleted(!showCompleted) },
                             )
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_by)) }, onClick = { menuOpen = false; sortMenu = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.pdf_current)) }, onClick = {
+                                menuOpen = false; savePdf.launch((currentList?.name ?: "ToDo-Listwerk") + ".pdf")
+                            })
                             currentList?.let { l ->
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.edit_list)) },
@@ -289,6 +292,7 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
                         onOpen = { vm.openDetail(it) }, onToggle = { vm.toggleDone(it) }, onDelete = { vm.delete(it) },
                         onReorder = { uid, after -> vm.reorder(uid, after) },
+                        selected = selectedIds, onSelect = vm::toggleSelected,
                     )
                 }
             }

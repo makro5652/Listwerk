@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,12 +131,9 @@ fun TodoScreen(vm: MainViewModel, onRelogin: () -> Unit) {
     LaunchedEffect(Unit) {
         vm.uiEvents.collect { ev ->
             when (ev) {
-                is UiEvent.Undo -> {
+                is UiEvent.Undoable -> {
                     snackbar.currentSnackbarData?.dismiss()
-                    val r = snackbar.showSnackbar(
-                        context.getString(R.string.deleted_snackbar, ev.title.ifEmpty { context.getString(R.string.untitled) }),
-                        actionLabel = context.getString(R.string.action_undo), duration = SnackbarDuration.Short,
-                    )
+                    val r = snackbar.showSnackbar(ev.text, actionLabel = context.getString(R.string.action_undo), duration = SnackbarDuration.Short)
                     if (r == SnackbarResult.ActionPerformed) vm.undo(ev.undo)
                 }
                 is UiEvent.Message -> snackbar.showSnackbar(ev.text)
@@ -233,6 +231,8 @@ private fun HomeRow(icon: ImageVector, tint: Color, name: String, count: Int?, f
 @Composable
 private fun TodoListView(vm: MainViewModel, snackbar: SnackbarHostState, onRelogin: () -> Unit, onBack: () -> Unit) {
     val colors = MaterialTheme.listwerk
+    val selectedIds by vm.selected.collectAsState()
+    BackHandler(enabled = selectedIds.isNotEmpty()) { vm.clearSelection() }
     val lists by vm.lists.collectAsState()
     val groups by vm.groups.collectAsState()
     val selection by vm.selection.collectAsState()
@@ -261,7 +261,7 @@ private fun TodoListView(vm: MainViewModel, snackbar: SnackbarHostState, onRelog
         containerColor = accent,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            if (selectedIds.isNotEmpty()) SelectionTopBar(vm, lists.orEmpty()) else TopAppBar(
                 title = {
                     if (searching) {
                         TextField(
@@ -346,6 +346,7 @@ private fun TodoListView(vm: MainViewModel, snackbar: SnackbarHostState, onRelog
                 onOpen = { vm.openDetail(it) }, onToggle = { vm.toggleDone(it) }, onDelete = { vm.delete(it) },
                 onReorder = { uid, after -> vm.reorder(uid, after) },
                 todoStyle = true, myDay = myDay, onStar = { vm.toggleImportant(it) },
+                selected = selectedIds, onSelect = vm::toggleSelected,
                 footer = {
                     if (done.isNotEmpty()) {
                         item(key = "@done-header") {
@@ -362,7 +363,11 @@ private fun TodoListView(vm: MainViewModel, snackbar: SnackbarHostState, onRelog
                         if (showCompleted) items(done, key = { "@done-" + it.key }) { g ->
                             Box(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).clip(RoundedCornerShape(8.dp))) {
                                 SwipeRow(g.rec, { vm.delete(it) }, todoStyle = true) {
-                                    TodoRowView(g, if (AppPrefs.isSmart(selection)) listMap[g.rec.listHref]?.name else null, g.uid in myDay, { vm.openDetail(it) }, { vm.toggleDone(it) }, { vm.toggleImportant(it) }, null)
+                                    TodoRowView(
+                                        g, if (AppPrefs.isSmart(selection)) listMap[g.rec.listHref]?.name else null, g.uid in myDay,
+                                        { if (selectedIds.isNotEmpty()) vm.toggleSelected(it) else vm.openDetail(it) }, { vm.toggleDone(it) }, { vm.toggleImportant(it) }, null,
+                                        g.key in selectedIds, vm::toggleSelected,
+                                    )
                                 }
                             }
                         }
@@ -410,13 +415,16 @@ fun TodoRowView(
     onToggle: (TaskRecord) -> Unit,
     onStar: (TaskRecord) -> Unit,
     handle: (@Composable () -> Unit)?,
+    selected: Boolean = false,
+    onLongPress: (TaskRecord) -> Unit = {},
 ) {
     val colors = MaterialTheme.listwerk
     val context = LocalContext.current
     val item = g.rec.item
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest).clickable { onOpen(g.rec) }.padding(start = 4.dp, end = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest).selectionBackground(selected)
+            .combinedClickable(onLongClick = { onLongPress(g.rec) }) { onOpen(g.rec) }.padding(start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { onToggle(g.rec) }) {

@@ -218,6 +218,14 @@ class Store(private val backend: StoreBackend, private val zone: () -> ZoneId = 
         record(item.uid, inList)!!
     }
 
+    /** Schreibt fertigen iCalendar-Text (Sicherung) unverändert, damit fremde Felder erhalten bleiben. */
+    fun saveICS(ics: String, inList: String): TaskRecord? = write {
+        val item = ICalDocument.parse(ics)?.makeItem()?.takeIf { it.uid.isNotEmpty() } ?: return@write null
+        val existing = backend.getTask(inList, item.uid)
+        if (existing == null || existing.ics != ics || existing.deleted) backend.putTask(rowFor(existing, item, inList, ics))
+        record(item.uid, inList)
+    }
+
     /**
      * Löscht den Eintrag samt Unteraufgaben. Nie hochgeladene Einträge verschwinden sofort,
      * alle anderen werden beim nächsten Abgleich auf dem Server gelöscht.
@@ -256,6 +264,33 @@ class Store(private val backend: StoreBackend, private val zone: () -> ZoneId = 
                 save(item, inList, now)
             } else if (row == null) {
                 save(item, inList, now)
+            }
+        }
+    }
+
+    /** Zustand von Einträgen samt Unteraufgaben für „Rückgängig“: UID → iCalendar-Text, null = gab es nicht (oder gelöscht). */
+    data class Snapshot(val listHref: String, val entries: Map<String, String?>) {
+        val uids: List<String> get() = entries.keys.toList()
+    }
+
+    fun snapshot(uids: List<String>, inList: String): Snapshot {
+        val entries = LinkedHashMap<String, String?>()
+        for (uid in uids) for (u in listOf(uid) + descendantUIDs(uid, inList)) {
+            entries[u] = backend.getTask(inList, u)?.takeIf { !it.deleted }?.ics
+        }
+        return Snapshot(inList, entries)
+    }
+
+    /** Stellt eine Momentaufnahme wieder her; Wiederhergestelltes gilt als geändert und geht beim Abgleich hoch. */
+    fun restore(snap: Snapshot) = write {
+        for ((uid, ics) in snap.entries) {
+            val row = backend.getTask(snap.listHref, uid)
+            if (ics != null) {
+                if (row != null && row.ics == ics && !row.deleted) continue
+                val item = ICalDocument.parse(ics)?.makeItem() ?: continue
+                backend.putTask(rowFor(row, item, snap.listHref, ics))   // behält href/etag: kein Duplikat auf dem Server
+            } else if (row != null && !row.deleted) {
+                if (row.href == null) backend.deleteTask(snap.listHref, uid) else backend.putTask(row.copy(deleted = true, dirty = true))
             }
         }
     }
