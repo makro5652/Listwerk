@@ -8,6 +8,7 @@ enum SidebarSelection: Hashable {
     case all            // alle Einträge aller Listen
     // Intelligente Listen wie in Microsoft To Do
     case myDay, important, planned, completed
+    case trash          // „Zuletzt gelöscht“ (30 Tage)
 
     var isSmart: Bool { if case .list = self { return false } else { return true } }
 }
@@ -156,6 +157,16 @@ final class AppModel {
         // Beim Start immer die oberste Liste der Seitenleiste (der Favorit steht dort oben).
         if let first = lists.first { selection = .list(first.href) } else { selection = .all }
         configureEngine()
+        try? s.purgeTrash()
+        if let t = (try? s.setting("lastSync")).flatMap({ $0 }).flatMap(Double.init) { lastSync = Date(timeIntervalSince1970: t) }
+        if sideEffects {
+            startAutoSync()
+            NotificationScheduler.install()
+            #if os(macOS)
+            WidgetData.observeQueue { [weak self] in self?.processWidgetQueue() }
+            #endif
+            Task { @MainActor [weak self] in self?.processWidgetQueue() }
+        }
         // Zähler erst nach dem ersten Bild: hält den Start kurz.
         Task { @MainActor [weak self] in guard let self else { return }; self.updateSmartCounts((try? self.store.allTasks()) ?? []) }
     }
@@ -179,7 +190,7 @@ final class AppModel {
     }
 
     func reloadTasks() {
-        guard let selection else { records = []; return }
+        guard let selection, selection != .trash else { records = []; topLevel = []; childIndex = [:]; return }
         let all: [TaskRecord]
         if case .list(let href) = selection { all = (try? store.tasks(inList: href)) ?? [] }
         else if selection == .planned { all = ((try? store.allTasks()) ?? []) + planwerkTasks }
@@ -230,6 +241,7 @@ final class AppModel {
         case .important: return (1...4).contains(rec.item.priority)
         case .planned: return rec.item.due != nil
         case .completed: return rec.item.isCompleted
+        case .trash: return false
         case .all, .list: return true
         }
     }
@@ -245,7 +257,62 @@ final class AppModel {
         var c: [SidebarSelection: Int] = [:]
         for s in [SidebarSelection.myDay, .important, .planned, .all] { c[s] = open.filter { matches(s, $0) }.count }
         c[.planned, default: 0] += planwerkTasks.count
+        trash = (try? store.trash()) ?? []
+        c[.trash] = trash.count
         smartCounts = c
+    }
+
+    // MARK: Zuletzt gelöscht
+
+    private(set) var trash: [TrashEntry] = []
+
+    /// Zurück in die ursprüngliche Liste; gibt es sie nicht mehr, in die zuletzt benutzte beschreibbare.
+    func restore(_ entry: TrashEntry) {
+        let fallback = lists.filter(\.canWrite).first { $0.href == lastWritableList }?.href ?? lists.first(where: \.canWrite)?.href
+        perform {
+            if try self.store.restoreFromTrash(entry, fallbackList: fallback) == nil {
+                self.errorMessage = L("Keine beschreibbare Liste zum Wiederherstellen.")
+            }
+        }
+        scheduleSync()
+    }
+
+    func removeFromTrash(_ entry: TrashEntry) { perform { try self.store.removeFromTrash(entry) } }
+    func emptyTrash() { perform { try self.store.emptyTrash() } }
+
+    // MARK: Abgleich im Hintergrund
+
+    /// Zeitpunkt des letzten erfolgreichen Abgleichs (für „Zuletzt abgeglichen vor …“).
+    private(set) var lastSync: Date?
+    private var autoSyncTask: Task<Void, Never>?
+    static let autoSyncInterval: TimeInterval = 300
+
+    /// Gleicht alle 5 Minuten ab, solange die App läuft (auch nur in der Menüleiste). Fehler erscheinen still als Status.
+    private func startAutoSync() {
+        autoSyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(Self.autoSyncInterval * 1_000_000_000))
+                guard let self, self.account != nil else { continue }
+                await self.syncNow(quiet: true)
+            }
+        }
+    }
+
+    // MARK: Aktionen aus Widget und Mitteilungen
+
+    /// Eintrag per „Liste|UID“ abhaken (Widget, Mitteilung). Schon erledigte bleiben unberührt.
+    func complete(id: String) {
+        let parts = id.components(separatedBy: "|")
+        guard parts.count == 2, let rec = (try? store.record(uid: parts[1], inList: parts[0])) ?? nil,
+              !rec.isDeleted, !rec.item.isCompleted else { return }
+        toggleDone([rec])
+    }
+
+    /// Im Widget abgehakte Einträge übernehmen (das Widget darf nicht selbst in die Datenbank schreiben).
+    func processWidgetQueue() {
+        #if os(macOS)
+        for id in WidgetData.takeQueuedDone() { complete(id: id) }
+        #endif
     }
 
     // MARK: Mein Tag, Wichtig
@@ -639,21 +706,27 @@ final class AppModel {
         }
     }
 
-    func syncNow() async {
+    /// `quiet`: Abgleich im Hintergrund – Fehler nur als Statuszeile, kein Hinweisfenster alle 5 Minuten.
+    func syncNow(quiet: Bool = false) async {
+        processWidgetQueue()
         guard let engine, !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
+        var failure: String?
         do {
             let report = try await engine.syncAll()
             statusMessage = report.isClean ? nil : report.errors.joined(separator: "\n")
             if report.conflicts > 0 { statusMessage = L("{0} Konflikt(e) automatisch aufgelöst.", report.conflicts) }
+            lastSync = Date()
+            try? store.setSetting("lastSync", String(lastSync!.timeIntervalSince1970))
         } catch SyncError.notConfigured {
-            errorMessage = L("Kein Nextcloud-Konto eingerichtet.")
+            failure = L("Kein Nextcloud-Konto eingerichtet.")
         } catch DAVError.unauthorized {
-            errorMessage = L("Anmeldung abgelaufen. Bitte neu anmelden.")
+            failure = L("Anmeldung abgelaufen. Bitte neu anmelden.")
         } catch {
-            errorMessage = L("Abgleich fehlgeschlagen: {0}", error.localizedDescription)
+            failure = L("Abgleich fehlgeschlagen: {0}", error.localizedDescription)
         }
+        if let failure { if quiet { statusMessage = failure } else { errorMessage = failure } }
         await refreshPlanwerk()
         reloadAll()
     }

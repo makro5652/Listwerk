@@ -18,7 +18,7 @@ struct SidebarView: View {
                     Label { Text(s.selection == .all ? L("Alle") : L(s.name)) } icon: { Image(systemName: s.icon).foregroundStyle(s.tint) }
                     Spacer()
                     let n = model.smartCount(s.selection)
-                    if n > 0 && s.selection != .completed { Text("\(n)").font(.caption).foregroundStyle(theme.color(\.textSecondary)) }
+                    if n > 0 && s.selection != .completed && s.selection != .trash { Text("\(n)").font(.caption).foregroundStyle(theme.color(\.textSecondary)) }
                 }
                 .tag(s.selection)
             }
@@ -69,10 +69,13 @@ struct SidebarView: View {
             Button(L("Abbrechen"), role: .cancel) {}
         }
         .safeAreaInset(edge: .bottom) {
-            if let s = model.statusMessage {
-                Text(s).font(.caption).padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                    .foregroundStyle(theme.color(\.textSecondary))
+            VStack(alignment: .leading, spacing: 2) {
+                if let s = model.statusMessage {
+                    Text(s).font(.caption).foregroundStyle(theme.color(\.textSecondary))
+                }
+                LastSyncLine()
             }
+            .padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

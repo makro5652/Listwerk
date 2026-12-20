@@ -15,6 +15,7 @@ struct SmartListInfo: Identifiable {
         .init(selection: .planned, name: "Geplant", icon: "calendar", tint: Color(hex: "#138a72")),
         .init(selection: .all, name: "Aufgaben", icon: "infinity", tint: Color(hex: "#d13438")),
         .init(selection: .completed, name: "Erledigt", icon: "checkmark.circle", tint: Color(hex: "#2e7d32")),
+        .init(selection: .trash, name: "Zuletzt gelöscht", icon: "trash", tint: Color(hex: "#7a7574")),
     ]
 
     static func info(_ s: SidebarSelection?) -> SmartListInfo? { all.first { $0.selection == s } }
@@ -45,11 +46,12 @@ struct SortMenu: View {
 // MARK: - Darstellung „Wie Microsoft To Do“
 
 struct TodoRootView: View {
+    @Environment(AppModel.self) private var model
     var body: some View {
         NavigationSplitView {
             TodoSidebar()
         } content: {
-            TodoListView()
+            if model.selection == .trash { TrashView() } else { TodoListView() }
         } detail: {
             TaskDetailPane()
         }
@@ -97,6 +99,7 @@ private struct TodoSidebar: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 if let s = model.statusMessage { Text(s).font(.caption).foregroundStyle(theme.color(\.textSecondary)) }
+                LastSyncLine()
                 Button { creating = true } label: { Label(L("Neue Liste"), systemImage: "plus") }
                     .buttonStyle(.plain).foregroundStyle(theme.color(\.accent))
             }

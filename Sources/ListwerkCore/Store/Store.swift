@@ -77,7 +77,7 @@ public struct ConflictEntry: Equatable, Sendable {
 
 public final class Store: @unchecked Sendable {
     public let db: SQLiteDatabase
-    private static let schemaVersion = 1
+    private static let schemaVersion = 2
 
     public init(path: String) throws {
         db = try SQLiteDatabase(path: path)
@@ -129,6 +129,12 @@ public final class Store: @unchecked Sendable {
                 local_value TEXT NOT NULL, remote_value TEXT NOT NULL, at REAL NOT NULL)
             """)
             try db.execute("CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            // v2: „Zuletzt gelöscht“. Unabhängig vom Abgleich, damit Gelöschtes auch danach wiederherstellbar bleibt.
+            try db.execute("""
+            CREATE TABLE IF NOT EXISTS trash (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, list_href TEXT NOT NULL, list_name TEXT NOT NULL,
+                uid TEXT NOT NULL, root_uid TEXT NOT NULL, ics TEXT NOT NULL, deleted_at REAL NOT NULL)
+            """)
         }
         db.userVersion = Self.schemaVersion
     }
@@ -152,7 +158,7 @@ public final class Store: @unchecked Sendable {
     /// Abmelden: löscht alle lokalen Daten.
     public func wipe() throws {
         try db.transaction {
-            for t in ["pending_move", "conflict_log", "task", "task_list", "account", "setting"] {
+            for t in ["pending_move", "conflict_log", "task", "task_list", "account", "setting", "trash"] {
                 try db.execute("DELETE FROM \(t)")
             }
         }
@@ -290,6 +296,7 @@ public final class Store: @unchecked Sendable {
     /// Markiert die Liste zum Löschen (erst beim Abgleich auf dem Server). Nie hochgeladene Listen verschwinden sofort.
     public func deleteList(_ href: String) throws {
         guard let l = try list(href) else { return }
+        for top in try tasks(inList: href) where top.item.parentUID == nil { try moveToTrash(uid: top.item.uid, inList: href) }
         if l.pendingCreate {
             try db.execute("DELETE FROM task_list WHERE href = ?", [.text(href)])
         } else {
@@ -396,6 +403,7 @@ public final class Store: @unchecked Sendable {
             for (uid, ics) in snap.entries {
                 if let ics {
                     guard let doc = ICalDocument(parsing: ics) else { continue }
+                    try db.execute("DELETE FROM trash WHERE list_href=? AND uid=?", [.text(snap.listHref), .text(uid)])
                     _ = try write(ics: ics, item: doc.makeItem(), existing: try record(uid: uid, inList: snap.listHref), inList: snap.listHref)
                 } else {
                     try db.execute("DELETE FROM task WHERE list_href=? AND uid=? AND href IS NULL", [.text(snap.listHref), .text(uid)])
@@ -434,7 +442,7 @@ public final class Store: @unchecked Sendable {
         }
     }
 
-    private func write(ics: String, item: TodoItem, existing: TaskRecord?, inList listHref: String) throws -> TaskRecord {
+    func write(ics: String, item: TodoItem, existing: TaskRecord?, inList listHref: String) throws -> TaskRecord {
         if let existing {
             if ics == existing.ics && !existing.isDeleted { return existing }
             try db.execute("""
@@ -454,6 +462,7 @@ public final class Store: @unchecked Sendable {
     /// alle anderen werden beim nächsten Abgleich auf dem Server gelöscht.
     public func delete(uid: String, inList listHref: String) throws {
         try db.transaction {
+            try moveToTrash(uid: uid, inList: listHref)
             for u in try descendantUIDs(of: uid, inList: listHref) + [uid] {
                 try db.execute("DELETE FROM task WHERE list_href=? AND uid=? AND href IS NULL", [.text(listHref), .text(u)])
                 try db.execute("UPDATE task SET deleted=1, dirty=1 WHERE list_href=? AND uid=?", [.text(listHref), .text(u)])

@@ -18,7 +18,7 @@ struct RootView: View {
                 NavigationSplitView {
                     SidebarView()
                 } content: {
-                    TaskListView()
+                    if model.selection == .trash { TrashView() } else { TaskListView() }
                 } detail: {
                     TaskDetailPane()
                 }

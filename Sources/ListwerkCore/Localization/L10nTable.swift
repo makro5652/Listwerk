@@ -2,6 +2,18 @@
 // Neue Texte hier ergänzen; scripts/check_translations.py findet fehlende Einträge.
 enum L10nTable {
     static let en: [String: String] = [
+        "Alle Einträge endgültig löschen?": "Delete all items permanently?",
+        "Endgültig löschen": "Delete Permanently",
+        "Gelöschte Einträge bleiben {0} Tage hier und lassen sich wiederherstellen, auch wenn schon abgeglichen wurde.": "Deleted tasks stay here for {0} days and can be restored, even after syncing.",
+        "In 1 Stunde": "In 1 Hour",
+        "Keine beschreibbare Liste zum Wiederherstellen.": "No writable list to restore into.",
+        "Nichts gelöscht": "Nothing Deleted",
+        "Papierkorb leeren": "Empty Trash",
+        "Wiederherstellen": "Restore",
+        "Zuletzt abgeglichen {0}": "Last synced {0}",
+        "Zuletzt gelöscht": "Recently Deleted",
+        "gelöscht {0}": "deleted {0}",
+        "{0} Unteraufgabe(n)": "{0} subtask(s)",
         "Alle erledigt": "Complete all",
         "Alle wieder öffnen": "Reopen all",
         "Bearbeiten": "Edit",

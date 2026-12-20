@@ -120,6 +120,34 @@ enum SelfTest {
             m.open(URL(string: "listwerk://myday")!)
             check(m.selection == .myDay, "Link öffnet „Mein Tag“")
         }
+        // Papierkorb: Löschen legt ab, Wiederherstellen holt samt Unteraufgabe zurück, Rückgängig hinterlässt nichts
+        m.selection = .list(a.href)
+        if let eins = rec("Eins") {
+            step { m.delete(eins) }
+            check(m.trash.map(\.item.title) == ["Eins"] && m.smartCount(.trash) == 1, "„Eins“ im Papierkorb: \(m.trash.map(\.item.title))")
+            check(m.trash.first?.childCount == 1, "Unteraufgabe mitgemerkt")
+            um.undo()
+            check(m.trash.isEmpty && rec("Eins") != nil, "Rückgängig: zurück und nicht im Papierkorb")
+            step { m.delete(rec("Eins")!) }
+            if let e = m.trash.first { step { m.restore(e) } }
+            check(m.trash.isEmpty && rec("Eins").map { m.children(of: $0).count } == 1, "aus dem Papierkorb wiederhergestellt, mit Unteraufgabe")
+            step { m.delete(rec("Eins")!) }
+            step { m.emptyTrash() }
+            check(m.trash.isEmpty && rec("Eins") == nil, "Papierkorb geleert")
+            m.selection = .trash
+            check(m.records.isEmpty, "Papierkorb-Auswahl zeigt keine normalen Einträge")
+            m.selection = .list(a.href)
+        }
+
+        // Abhaken per ID (Widget, Mitteilung): nur offene, zweimal ist harmlos
+        if let z = rec("Zwei") {
+            step { m.complete(id: z.id) }
+            step { m.complete(id: z.id) }
+            check((try? m.store.record(uid: z.item.uid, inList: a.href))??.item.isCompleted == true, "per ID erledigt")
+            check(m.topLevel.allSatisfy { $0.item.title != "Zwei" }, "erledigt ausgeblendet")
+            step { m.complete(id: "unbekannt|x") }
+        }
+
         // Planwerk-Einträge sind schreibgeschützt: Sammelaktionen ignorieren sie ohne Absturz
         m.delete([])
         m.toggleDone([])

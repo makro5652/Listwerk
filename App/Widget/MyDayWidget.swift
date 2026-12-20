@@ -1,5 +1,21 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
+
+/// Abhaken direkt im Widget: Auftrag an die App (siehe WidgetData.queueDone).
+struct CompleteFromWidgetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Erledigt"
+    static var isDiscoverable = false
+    @Parameter(title: "Eintrag") var id: String
+
+    init() {}
+    init(id: String) { self.id = id }
+
+    func perform() async throws -> some IntentResult {
+        WidgetData.queueDone(id)
+        return .result()
+    }
+}
 
 struct MyDayEntry: TimelineEntry {
     let date: Date
@@ -44,7 +60,13 @@ struct MyDayView: View {
                 Spacer()
             } else {
                 ForEach(items.prefix(maxRows)) { item in
-                    Link(destination: Self.url(item.id)) { row(item) }
+                    HStack(spacing: 6) {
+                        Button(intent: CompleteFromWidgetIntent(id: item.id)) {
+                            Image(systemName: "circle").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        Link(destination: Self.url(item.id)) { row(item) }
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -55,7 +77,6 @@ struct MyDayView: View {
 
     private func row(_ item: WidgetData.Item) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "circle").font(.caption2).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.title).font(.caption).lineLimit(1)
                 if family != .systemSmall, !item.list.isEmpty {

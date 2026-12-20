@@ -1,4 +1,12 @@
-## ToDo-Listwerk 0.6.0 (macOS)
+## ToDo-Listwerk 0.7.0 (macOS)
+
+- **Zuletzt gelöscht:** Gelöschte Einträge (samt Unteraufgaben, auch aus gelöschten Listen) bleiben 30 Tage in der Seitenleiste unter „Zuletzt gelöscht“ und lassen sich wiederherstellen – auch nachdem schon abgeglichen wurde.
+- **Abgleich im Hintergrund** alle 5 Minuten, solange die App läuft (auch nur in der Menüleiste); Fehler erscheinen still als Statuszeile. Unten in der Seitenleiste: „Zuletzt abgeglichen vor …“.
+- **Abhaken im Widget** „Mein Tag“ (Kreis antippen).
+- **Erinnerungen mit Knöpfen:** „Erledigt“ und „In 1 Stunde“.
+
+### Aus 0.6.0
+
 
 - **Tastenkürzel:** ⌘N neuer Eintrag, Leertaste erledigt, ⌫ löschen, ⌘D erledigt/offen, ⌘I wichtig, ⌘T „Mein Tag“, ⌘1–⌘5 intelligente Listen (Menüs „Eintrag“ und „Gehe zu“).
 - **Rückgängig/Wiederholen (⌘Z, ⇧⌘Z)** für Anlegen, Bearbeiten, Erledigen, Wichtig, Löschen und Verschieben (Listen-Aktionen ausgenommen).

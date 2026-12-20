@@ -2,7 +2,7 @@
 
 To-do-App mit Nextcloud-Synchronisation (CalDAV/VTODO) für macOS und iPad, mit Anbindung an Planwerk.
 Angezeigter Programmname: **ToDo-Listwerk** (Repo, Bundle-ID, Datenordner und Schlüsselbund heißen weiter „Listwerk“).
-Stand: Version 0.6.0, Android ist bewusst zurückgestellt.
+Stand: Version 0.7.0, Android ist bewusst zurückgestellt.
 
 ## Fertige Mac-App laden
 
@@ -10,6 +10,13 @@ Unter [Releases](../../releases) liegt die App als DMG und ZIP (Universal, ad-ho
 Hinweise zum ersten Start: `docs/RELEASE_NOTES.md`. Jeder Push auf `main` baut die App per GitHub Actions
 (`.github/workflows/macos-build.yml`) neu (Download unter Actions → Lauf → Artifacts). Ein Release entsteht mit
 Actions → macOS-Build → „Run workflow“ oder durch einen Tag `v*`.
+
+## Neu in 0.7.0 (macOS)
+
+- **Zuletzt gelöscht:** Gelöschte Einträge (samt Unteraufgaben, auch aus gelöschten Listen) bleiben 30 Tage in der Seitenleiste unter „Zuletzt gelöscht“ und lassen sich wiederherstellen – auch nachdem schon abgeglichen wurde.
+- **Abgleich im Hintergrund** alle 5 Minuten, solange die App läuft (auch nur in der Menüleiste); Fehler erscheinen still als Statuszeile. Unten in der Seitenleiste: „Zuletzt abgeglichen vor …“.
+- **Abhaken im Widget** „Mein Tag“ (Kreis antippen).
+- **Erinnerungen mit Knöpfen:** „Erledigt“ und „In 1 Stunde“.
 
 ## Neu in 0.6.0 (macOS)
 
