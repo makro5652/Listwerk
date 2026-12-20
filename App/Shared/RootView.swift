@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         let theme = model.theme(systemIsDark: scheme == .dark)
@@ -32,6 +33,8 @@ struct RootView: View {
         .alert(L("Fehler"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.errorMessage ?? "") }
+        .onAppear { model.undoManager = undoManager }
+        .onChange(of: undoManager) { model.undoManager = undoManager }
         .onChange(of: phase) { _, new in
             if new == .active, model.account != nil { Task { await model.syncNow() } }
         }

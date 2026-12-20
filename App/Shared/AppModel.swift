@@ -44,7 +44,27 @@ final class AppModel {
     var lists: [TaskList] = []
     var records: [TaskRecord] = []          // Einträge der aktuellen Auswahl (inkl. Unteraufgaben)
     var selection: SidebarSelection? { didSet { reloadTasks() } }
-    var selectedTaskID: String?
+    /// Markierte Einträge (Mehrfachauswahl mit ⌘/⇧). Die Seitenleiste rechts zeigt einen Eintrag nur bei genau einem.
+    var selectedTaskIDs: Set<String> = []
+    var selectedTaskID: String? {
+        get { selectedTaskIDs.count == 1 ? selectedTaskIDs.first : nil }
+        set { selectedTaskIDs = newValue.map { [$0] } ?? [] }
+    }
+    var selectedRecords: [TaskRecord] { records.filter { selectedTaskIDs.contains($0.id) } }
+
+    /// Fenster-UndoManager (aus RootView); nil auf Geräten ohne Fenster oder vor dem ersten Bild.
+    weak var undoManager: UndoManager?
+    /// Erhöht sich bei jedem Rückgängig/Wiederholen, damit offene Detailansichten ihren Entwurf neu laden.
+    private(set) var undoGeneration = 0
+    /// ⌘N: Eingabefeld der Liste fokussieren.
+    private(set) var newEntryRequest = 0
+    func requestNewEntry() { newEntryRequest += 1 }
+
+    /// Zwischengespeichert in reloadLists/reloadTasks/reloadAll, weil Seitenleiste, Zeilen und Menüleiste bei jedem Zeichnen fragen.
+    private(set) var listCounts: [String: Int] = [:]
+    private(set) var topLevel: [TaskRecord] = []
+    private var childIndex: [String: [TaskRecord]] = [:]
+    private(set) var todayTasks: [TaskRecord] = []
     var showCompleted = false { didSet { reloadTasks() } }
 
     // Status
@@ -95,13 +115,29 @@ final class AppModel {
     var planwerkURL: String { didSet { try? store.setSetting("planwerk.url", planwerkURL) } }
     var planwerkLinks: [String: PlanwerkLink] = [:]   // Schlüssel: Listen-href
 
+    /// Für Kurzbefehle (App Intents), die ohne Fenster laufen.
+    static weak var shared: AppModel?
+
+    /// listwerk://myday (Widget) oder listwerk://task?id=<Liste|UID> öffnet die passende Ansicht.
+    func open(_ url: URL) {
+        guard url.scheme == "listwerk" else { return }
+        switch url.host {
+        case "myday": selection = .myDay
+        case "task": reveal(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value ?? "")
+        default: break
+        }
+    }
+
     private var engine: SyncEngine?
     private var syncTask: Task<Void, Never>?
 
-    init() {
-        let url = Self.databaseURL()
+    /// false im Selbsttest: kein Spotlight, kein Widget, keine Mitteilungen.
+    let sideEffects: Bool
+
+    init(testStore: Store? = nil) {
+        sideEffects = testStore == nil
         // Ein defekter Datenträger soll die App nicht beim Start abstürzen lassen.
-        let s = (try? Store(path: url.path)) ?? (try! Store.inMemory())
+        let s = testStore ?? (try? Store(path: Self.databaseURL().path)) ?? (try! Store.inMemory())
         store = s
         themeID = (try? s.setting("theme")) ?? ThemeCatalog.systemID
         planwerkURL = (try? s.setting("planwerk.url")) ?? ""
@@ -139,6 +175,7 @@ final class AppModel {
 
     func reloadLists() {
         lists = (try? store.lists()) ?? []
+        listCounts = (try? store.openTaskCounts()) ?? [:]
     }
 
     func reloadTasks() {
@@ -170,6 +207,11 @@ final class AppModel {
         let shown = Set(tops.map(\.id))
         let children = all.filter { r in r.item.parentUID != nil && shown.contains(Self.recordID(list: r.listHref, uid: r.item.parentUID!)) }
         records = tops + children
+        topLevel = tops
+        childIndex = Dictionary(grouping: children) { Self.recordID(list: $0.listHref, uid: $0.item.parentUID!) }
+        // Ausgeblendete Einträge (Filter, Suche, Listenwechsel) nicht unsichtbar markiert lassen.
+        let visible = Set(records.map(\.id))
+        if !selectedTaskIDs.isSubset(of: visible) { selectedTaskIDs.formIntersection(visible) }
     }
 
     /// Zeitpunkt des Hinzufügens: CREATED, sonst letzte Änderung (Einträge anderer Apps ohne CREATED).
@@ -199,6 +241,7 @@ final class AppModel {
 
     private func updateSmartCounts(_ all: [TaskRecord]) {
         let open = all.filter { $0.item.parentUID == nil && !$0.item.isCompleted }
+        todayTasks = open.filter { matches(.myDay, $0) }
         var c: [SidebarSelection: Int] = [:]
         for s in [SidebarSelection.myDay, .important, .planned, .all] { c[s] = open.filter { matches(s, $0) }.count }
         c[.planned, default: 0] += planwerkTasks.count
@@ -226,18 +269,23 @@ final class AppModel {
         reloadTasks()
     }
 
-    /// Stern wie in To Do: hohe Priorität an/aus.
-    func toggleImportant(_ rec: TaskRecord) {
-        var item = rec.item
-        item.priority = (1...4).contains(item.priority) ? 0 : 1
-        save(item, in: rec.listHref)
+    /// „Mein Tag“ für mehrere: sind alle drin, werden alle entfernt, sonst alle hinzugefügt.
+    func toggleMyDay(_ recs: [TaskRecord]) {
+        let add = !recs.allSatisfy(isInMyDay)
+        for r in recs where isInMyDay(r) != add { toggleMyDay(r.item.uid) }
     }
+
+    /// Stern wie in To Do: hohe Priorität an/aus.
+    func toggleImportant(_ rec: TaskRecord) { toggleImportant([rec]) }
 
     func reloadAll() {
         reloadLists()
         reloadTasks()
         let all = (try? store.allTasks()) ?? []
         updateSmartCounts(all)
+        guard sideEffects else { return }
+        SpotlightIndex.update(all, lists: lists)
+        WidgetBridge.publish(today: todayTasks, lists: lists)
         Task { await NotificationScheduler.reschedule(records: all) }
     }
 
@@ -248,11 +296,9 @@ final class AppModel {
 
     func list(_ href: String) -> TaskList? { lists.first { $0.href == href } }
 
-    func children(of uid: String) -> [TaskRecord] { records.filter { $0.item.parentUID == uid } }
-    func children(of rec: TaskRecord) -> [TaskRecord] { records.filter { $0.item.parentUID == rec.item.uid && $0.listHref == rec.listHref } }
-    var topLevel: [TaskRecord] { records.filter { $0.item.parentUID == nil } }
+    func children(of rec: TaskRecord) -> [TaskRecord] { childIndex[rec.id] ?? [] }
 
-    func openCount(_ list: TaskList) -> Int { (try? store.openTaskCount(inList: list.href)) ?? 0 }
+    func openCount(_ list: TaskList) -> Int { listCounts[list.href] ?? 0 }
 
     // MARK: Einträge ändern
 
@@ -265,7 +311,7 @@ final class AppModel {
 
     private var lastWritableList: String? {
         get { UserDefaults.standard.string(forKey: "lastWritableList") }
-        set { UserDefaults.standard.set(newValue, forKey: "lastWritableList") }
+        set { if sideEffects { UserDefaults.standard.set(newValue, forKey: "lastWritableList") } }
     }
 
     /// Eintrag aus der Schnelleingabe („Elternbrief morgen 8 Uhr !“): Datum, Uhrzeit, Wichtigkeit, Wiederholung.
@@ -285,7 +331,7 @@ final class AppModel {
         guard var item = Self.quickItem(text), let list = list(listHref), list.canWrite else { return }
         if list.isPlanwerkLinked { item.planwerk = PlanwerkMeta() }
         lastWritableList = list.href
-        perform { _ = try self.store.save(item, inList: list.href) }
+        undoable(L("Eintrag hinzufügen"), [(list.href, [item.uid])]) { _ = try self.store.save(item, inList: list.href) }
         scheduleSync()
     }
 
@@ -298,7 +344,7 @@ final class AppModel {
         if selection == .important { item.priority = 1 }
         if selection == .planned, item.due == nil { item.due = ICalDate(date: Date(), allDay: true) }
         lastWritableList = list.href
-        perform { _ = try self.store.save(item, inList: list.href) }
+        undoable(L("Eintrag hinzufügen"), [(list.href, [item.uid])]) { _ = try self.store.save(item, inList: list.href) }
         if selection == .myDay { toggleMyDay(item.uid) }
         scheduleSync()
     }
@@ -307,45 +353,139 @@ final class AppModel {
 
     func save(_ item: TodoItem, in listHref: String) {
         guard !listHref.hasPrefix(PlanwerkTask.listPrefix) else { return }
-        perform { _ = try self.store.save(item, inList: listHref) }
+        // Tippen in der Detailansicht: eine Rückgängig-Stufe je Eintrag und Bearbeitungspause (3 s), nicht je Taste.
+        let key = Self.recordID(list: listHref, uid: item.uid)
+        let now = Date()
+        if let last = lastEdit, last.key == key, now.timeIntervalSince(last.at) < 3 {
+            perform { _ = try self.store.save(item, inList: listHref) }
+        } else {
+            undoable(L("Bearbeiten"), [(listHref, [item.uid])]) { _ = try self.store.save(item, inList: listHref) }
+        }
+        lastEdit = (key, now)
+        scheduleSync(delay: 2)
+    }
+    private var lastEdit: (key: String, at: Date)?
+
+    func toggleDone(_ rec: TaskRecord) { toggleDone([rec]) }
+
+    /// Erledigt/offen für mehrere Einträge: sind alle erledigt, werden alle wieder geöffnet, sonst alle erledigt.
+    func toggleDone(_ recs: [TaskRecord]) {
+        for r in recs { if let id = PlanwerkTask.taskID(r) { completePlanwerk(id) } }
+        let own = recs.filter { !isPlanwerk($0) }
+        guard !own.isEmpty else { return }
+        let markDone = !own.allSatisfy(\.item.isCompleted)
+        var plan: [(rec: TaskRecord, copy: TodoItem?)] = []
+        for rec in own where rec.item.isCompleted != markDone {
+            plan.append((rec, markDone ? Self.nextOccurrence(of: rec.item) : nil))
+        }
+        guard !plan.isEmpty else { return }
+        let targets = Dictionary(grouping: plan, by: \.rec.listHref).map { ($0.key, $0.value.flatMap { [$0.rec.item.uid] + ($0.copy.map { [$0.uid] } ?? []) }) }
+        undoable(markDone ? L("Erledigt") : L("Wieder öffnen"), targets) {
+            for (rec, copy) in plan {
+                var item = rec.item
+                if let copy {
+                    _ = try self.store.save(copy, inList: rec.listHref)
+                    item.recurrence = nil
+                }
+                item.isCompleted = markDone
+                item.completedAt = markDone ? Date() : nil
+                item.percentComplete = markDone ? 100 : 0
+                _ = try self.store.save(item, inList: rec.listHref)
+            }
+        }
         scheduleSync(delay: 2)
     }
 
-    func toggleDone(_ rec: TaskRecord) {
-        if let id = PlanwerkTask.taskID(rec) { completePlanwerk(id); return }
-        var item = rec.item
-        // Wiederkehrend (wie To Do): dieser Eintrag wird erledigt, ein neuer mit dem nächsten Termin entsteht.
-        if !item.isCompleted, let rule = item.recurrence, let due = item.due, let next = Recurrence.next(rule, from: due.date()) {
-            var copy = item
-            copy.uid = UUID().uuidString.lowercased()
-            let cal = Calendar.current
-            let time = cal.dateComponents([.hour, .minute, .second], from: due.date())
-            let nextDate = due.isAllDay ? next : (cal.date(byAdding: time, to: next) ?? next)
-            copy.due = ICalDate(date: nextDate, allDay: due.isAllDay)
-            copy.start = nil
-            copy.created = nil
-            copy.lastModified = nil
-            copy.attachments = []
-            copy.reminders = item.reminders.filter { if case .relative = $0.trigger { return true } else { return false } }
-            item.recurrence = nil
-            perform { _ = try self.store.save(copy, inList: rec.listHref) }
+    /// Wiederkehrend (wie To Do): der erledigte Eintrag bleibt, ein neuer mit dem nächsten Termin entsteht.
+    private static func nextOccurrence(of item: TodoItem) -> TodoItem? {
+        guard let rule = item.recurrence, let due = item.due, let next = Recurrence.next(rule, from: due.date()) else { return nil }
+        var copy = item
+        copy.uid = UUID().uuidString.lowercased()
+        let cal = Calendar.current
+        let time = cal.dateComponents([.hour, .minute, .second], from: due.date())
+        let nextDate = due.isAllDay ? next : (cal.date(byAdding: time, to: next) ?? next)
+        copy.due = ICalDate(date: nextDate, allDay: due.isAllDay)
+        copy.start = nil
+        copy.created = nil
+        copy.lastModified = nil
+        copy.attachments = []
+        copy.reminders = item.reminders.filter { if case .relative = $0.trigger { return true } else { return false } }
+        return copy
+    }
+
+    /// Stern für mehrere Einträge: sind alle wichtig, wird der Stern überall entfernt.
+    func toggleImportant(_ recs: [TaskRecord]) {
+        let own = recs.filter { !isPlanwerk($0) }
+        guard !own.isEmpty else { return }
+        let important = !own.allSatisfy { (1...4).contains($0.item.priority) }
+        undoable(L("Wichtig"), Self.targets(own)) {
+            for rec in own {
+                var item = rec.item
+                item.priority = important ? 1 : 0
+                _ = try self.store.save(item, inList: rec.listHref)
+            }
         }
-        item.isCompleted.toggle()
-        item.completedAt = item.isCompleted ? Date() : nil
-        item.percentComplete = item.isCompleted ? 100 : 0
-        save(item, in: rec.listHref)
+        scheduleSync(delay: 2)
     }
 
-    func delete(_ rec: TaskRecord) {
-        guard !isPlanwerk(rec) else { return }
-        perform { try self.store.delete(uid: rec.item.uid, inList: rec.listHref) }
+    func delete(_ rec: TaskRecord) { delete([rec]) }
+
+    func delete(_ recs: [TaskRecord]) {
+        let own = recs.filter { !isPlanwerk($0) }
+        guard !own.isEmpty else { return }
+        undoable(L("Löschen"), Self.targets(own)) {
+            for rec in own { try self.store.delete(uid: rec.item.uid, inList: rec.listHref) }
+        }
+        selectedTaskIDs.subtract(own.map(\.id))
         scheduleSync()
     }
 
-    func move(_ rec: TaskRecord, to target: String) {
-        guard rec.listHref != target, !isPlanwerk(rec) else { return }
-        perform { try self.store.move(uid: rec.item.uid, fromList: rec.listHref, toList: target) }
+    func move(_ rec: TaskRecord, to target: String) { move([rec], to: target) }
+
+    /// Verschieben samt Unteraufgaben. Rückgängig verschiebt zurück (statt neu anzulegen), damit auf dem Server kein Duplikat entsteht.
+    func move(_ recs: [TaskRecord], to target: String) {
+        let moving = recs.filter { $0.listHref != target && !isPlanwerk($0) }
+        guard !moving.isEmpty else { return }
+        perform { for rec in moving { try self.store.move(uid: rec.item.uid, fromList: rec.listHref, toList: target) } }
+        if let um = undoManager {  // beim Rückgängig landet dies automatisch im Wiederholen-Stapel
+            let back = moving.map { (uid: $0.item.uid, from: $0.listHref) }
+            um.registerUndo(withTarget: self) { m in
+                MainActor.assumeIsolated {
+                    let now = back.compactMap { (try? m.store.record(uid: $0.uid, inList: target)) ?? nil }
+                    for b in back { if let r = now.first(where: { $0.item.uid == b.uid }) { m.move([r], to: b.from) } }
+                    m.undoGeneration += 1
+                }
+            }
+            um.setActionName(L("Verschieben"))
+        }
         scheduleSync()
+    }
+
+    private static func targets(_ recs: [TaskRecord]) -> [(String, [String])] {
+        Dictionary(grouping: recs, by: \.listHref).map { ($0.key, $0.value.map(\.item.uid)) }
+    }
+
+    /// Führt `work` aus und legt eine Rückgängig-Stufe an, die den vorherigen Zustand der genannten Einträge
+    /// (samt Unteraufgaben) wiederherstellt. Wiederholen funktioniert über die Gegen-Momentaufnahme.
+    private func undoable(_ name: String, _ targets: [(String, [String])], _ work: () throws -> Void) {
+        let before = targets.compactMap { try? store.snapshot(uids: $0.1, inList: $0.0) }
+        perform(work)
+        registerRestore(name, before)
+    }
+
+    private func registerRestore(_ name: String, _ snaps: [Store.Snapshot]) {
+        guard let um = undoManager, !snaps.isEmpty else { return }
+        um.registerUndo(withTarget: self) { m in
+            MainActor.assumeIsolated {
+                let current = snaps.compactMap { try? m.store.snapshot(uids: $0.uids, inList: $0.listHref) }
+                m.perform { for s in snaps { try m.store.restore(s) } }
+                m.registerRestore(name, current)
+                m.lastEdit = nil
+                m.undoGeneration += 1
+                m.scheduleSync()
+            }
+        }
+        um.setActionName(name)
     }
 
     /// Ziehen innerhalb der Liste: `offsets` der sichtbaren Hauptebene → neue Position.
@@ -356,7 +496,7 @@ final class AppModel {
         guard let moved = offsets.first.map({ topLevel[$0] }),
               let newIndex = items.firstIndex(where: { $0.id == moved.id }) else { return }
         let after = newIndex == 0 ? nil : items[newIndex - 1].item.uid
-        perform { try self.store.reorder(uid: moved.item.uid, inList: list.href, after: after) }
+        undoable(L("Verschieben"), [(list.href, [moved.item.uid])]) { try self.store.reorder(uid: moved.item.uid, inList: list.href, after: after) }
         scheduleSync(delay: 2)
     }
 
@@ -406,6 +546,17 @@ final class AppModel {
         scheduleSync()
     }
 
+    /// Spotlight-Treffer oder Widget: Liste öffnen und Eintrag markieren.
+    func reveal(_ id: String) {
+        let parts = id.components(separatedBy: "|")
+        guard parts.count == 2 else { return }
+        if lists.contains(where: { $0.href == parts[0] }) { selection = .list(parts[0]) }
+        if let rec = records.first(where: { $0.id == id }) {
+            // Unteraufgaben stehen unter ihrem Eintrag; markiert wird der übergeordnete.
+            if let p = rec.item.parentUID { selectedTaskID = Self.recordID(list: rec.listHref, uid: p) } else { selectedTaskID = id }
+        }
+    }
+
     private func perform(_ work: () throws -> Void) {
         do { try work() } catch { errorMessage = L("Speichern fehlgeschlagen: {0}", error.localizedDescription) }
         reloadAll()
@@ -453,6 +604,7 @@ final class AppModel {
         if let acc = account { CredentialStore.delete(account: Self.accountKey(acc)) }
         engine = nil
         try? store.wipe()
+        SpotlightIndex.clear()
         account = nil
         onboarded = false
         planwerkLinks = [:]

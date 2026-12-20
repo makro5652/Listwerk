@@ -9,8 +9,7 @@ struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let today = ((try? model.store.allTasks()) ?? [])
-            .filter { $0.item.parentUID == nil && !$0.item.isCompleted && model.matches(.myDay, $0) }
+        let today = model.todayTasks
         VStack(alignment: .leading, spacing: 10) {
             QuickEntryView()
             Divider()

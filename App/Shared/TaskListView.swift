@@ -5,10 +5,11 @@ struct TaskListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @State private var newTitle = ""
+    @FocusState private var entryFocused: Bool
 
     var body: some View {
         @Bindable var model = model
-        List(selection: $model.selectedTaskID) {
+        List(selection: $model.selectedTaskIDs) {
             ForEach(model.topLevel) { rec in
                 VStack(alignment: .leading, spacing: 0) {
                     TaskRow(rec: rec)
@@ -18,19 +19,25 @@ struct TaskListView: View {
                 }
                 .tag(rec.id)
                 .draggable("\(rec.listHref)\n\(rec.item.uid)")
-                .contextMenu { TaskContextMenu(rec: rec) }
                 .swipeActions(edge: .trailing) {
                     Button(L("Löschen"), role: .destructive) { model.delete(rec) }
                 }
-                .listRowBackground(theme.color(\.surface))
+                // Eigener Zeilenhintergrund übermalt die System-Auswahl, daher Auswahl selbst einfärben.
+                .listRowBackground(theme.color(\.surface)
+                    .overlay(theme.color(\.accent).opacity(model.selectedTaskIDs.contains(rec.id) ? 0.28 : 0)))
             }
             .onMove { offsets, dest in model.reorder(from: offsets, to: dest) }
         }
+        .contextMenu(forSelectionType: String.self) { ids in SelectionContextMenu(ids: ids) }
+        .taskListKeys()
         .scrollContentBackground(.hidden)
         .background(ThemeBackground())
         .navigationTitle(title)
         .searchable(text: $model.searchText, prompt: L("Suchen"))
         .toolbar {
+            #if os(iOS)
+            ToolbarItem { EditButton() }   // „Auswählen“: Mehrfachauswahl auf dem iPad
+            #endif
             ToolbarItem { SortMenu() }
             ToolbarItem { PDFExportButton() }
             ToolbarItem {
@@ -42,6 +49,7 @@ struct TaskListView: View {
                 Image(systemName: "plus.circle.fill").foregroundStyle(theme.color(\.accent))
                 TextField(canAdd ? L("Neuer Eintrag in „{0}“, z. B. „Elternbrief morgen 8 Uhr !“", model.entryTarget?.name ?? "") : L("Liste wählen, um Einträge anzulegen"), text: $newTitle)
                     .textFieldStyle(.plain)
+                    .focused($entryFocused)
                     .disabled(!canAdd)
                     .onSubmit {
                         model.addTask(title: newTitle)
@@ -51,6 +59,7 @@ struct TaskListView: View {
             .padding(10)
             .background(theme.color(\.surfaceElevated))
         }
+        .onChange(of: model.newEntryRequest) { entryFocused = true }
     }
 
     private var title: String { model.selection == .all ? L("Alle") : model.selectionTitle }

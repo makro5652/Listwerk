@@ -1,4 +1,15 @@
-## ToDo-Listwerk 0.5.1 (macOS)
+## ToDo-Listwerk 0.6.0 (macOS)
+
+- **Tastenkürzel:** ⌘N neuer Eintrag, Leertaste erledigt, ⌫ löschen, ⌘D erledigt/offen, ⌘I wichtig, ⌘T „Mein Tag“, ⌘1–⌘5 intelligente Listen (Menüs „Eintrag“ und „Gehe zu“).
+- **Rückgängig/Wiederholen (⌘Z, ⇧⌘Z)** für Anlegen, Bearbeiten, Erledigen, Wichtig, Löschen und Verschieben (Listen-Aktionen ausgenommen).
+- **Mehrfachauswahl** mit ⌘/⇧: gemeinsam erledigen, markieren, verschieben, löschen (Kontextmenü oder rechter Bereich). Der gewählte Eintrag ist farbig hervorgehoben.
+- **Spotlight** findet offene Einträge, **Kurzbefehle/Siri:** „Eintrag hinzufügen“ und „Heute fällige Einträge“.
+- **Widget „Mein Tag“** (klein, mittel, groß).
+- Schneller: Zähler und Unteraufgaben werden einmal je Änderung berechnet statt bei jedem Zeichnen; App 2,8 MB.
+- Selbsttest: `ToDo-Listwerk.app/Contents/MacOS/ToDo-Listwerk --selftest`.
+
+### Aus 0.5.1
+
 
 - Beim Start öffnet immer die oberste Liste. „Als Favorit festlegen“ schiebt eine Liste nach oben.
 - Neue Standardsortierung „Neueste zuerst“: zuletzt hinzugefügte Einträge stehen oben. „Eigene Reihenfolge“ bleibt im Sortiermenü wählbar.

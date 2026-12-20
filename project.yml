@@ -13,15 +13,16 @@ targets:
   Listwerk-macOS:
     type: application
     platform: macOS
-    sources: [App/Shared, App/macOS]
+    sources: [App/Shared, App/macOS, App/WidgetShared]
     dependencies:
       - package: Listwerk
         product: ListwerkCore
+      - target: ListwerkWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.listwerk.mac
         PRODUCT_NAME: ToDo-Listwerk
-        MARKETING_VERSION: "0.5.1"
+        MARKETING_VERSION: "0.6.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES
@@ -36,10 +37,34 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
+        CFBundleURLTypes:
+          - CFBundleURLName: app.listwerk
+            CFBundleURLSchemes: [listwerk]
+  ListwerkWidget:
+    type: app-extension
+    platform: macOS
+    sources: [App/Widget, App/WidgetShared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.listwerk.mac.widget
+        PRODUCT_NAME: ListwerkWidget
+        MARKETING_VERSION: "0.6.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: App/Widget/Widget.entitlements
+    info:
+      path: App/Widget/Info.plist
+      properties:
+        CFBundleDisplayName: ToDo-Listwerk
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   Listwerk-iPad:
     type: application
     platform: iOS
-    sources: [App/Shared, App/iPad]
+    sources: [App/Shared, App/iPad, App/WidgetShared]
     dependencies:
       - package: Listwerk
         product: ListwerkCore
@@ -47,7 +72,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.listwerk.ipad
         PRODUCT_NAME: ToDo-Listwerk
-        MARKETING_VERSION: "0.5.1"
+        MARKETING_VERSION: "0.6.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "2"   # nur iPad
         GENERATE_INFOPLIST_FILE: YES

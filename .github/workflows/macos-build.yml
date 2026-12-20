@@ -59,7 +59,9 @@ jobs:
       - name: Signieren und verpacken
         run: |
           APP="build/dd/Build/Products/Release/ToDo-Listwerk.app"
-          codesign --force --deep --options runtime --sign - "$APP"
+          # Widget zuerst mit Sandbox signieren; --deep auf der App würde seine Rechte entfernen.
+          codesign --force --options runtime --sign - --entitlements App/Widget/Widget.entitlements "$APP/Contents/PlugIns/ListwerkWidget.appex"
+          codesign --force --options runtime --sign - "$APP"
           codesign --verify --deep --strict "$APP"
           VERSION=$(defaults read "$PWD/$APP/Contents/Info.plist" CFBundleShortVersionString)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"

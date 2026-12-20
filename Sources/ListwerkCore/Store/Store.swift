@@ -363,6 +363,48 @@ public final class Store: @unchecked Sendable {
         try db.queryOne("SELECT COUNT(*) FROM task WHERE list_href=? AND deleted=0 AND is_done=0", [.text(href)]) { $0.int(0) } ?? 0
     }
 
+    /// Offene Einträge aller Listen in einer Abfrage (Seitenleiste).
+    public func openTaskCounts() throws -> [String: Int] {
+        let rows = try db.query("SELECT list_href, COUNT(*) FROM task WHERE deleted=0 AND is_done=0 GROUP BY list_href") { ($0.text(0), $0.int(1)) }
+        return Dictionary(rows, uniquingKeysWith: +)
+    }
+
+    // MARK: Rückgängig
+
+    /// Zustand von Einträgen samt Unteraufgaben: UID → iCalendar-Text, nil = gab es nicht (oder gelöscht).
+    public struct Snapshot: Equatable, Sendable {
+        public let listHref: String
+        let entries: [String: String?]
+        public var uids: [String] { Array(entries.keys) }
+    }
+
+    public func snapshot(uids: [String], inList listHref: String) throws -> Snapshot {
+        var entries: [String: String?] = [:]
+        for uid in uids {
+            for u in [uid] + (try descendantUIDs(of: uid, inList: listHref)) {
+                let rec = try record(uid: u, inList: listHref)
+                // updateValue statt entries[u] = nil: Letzteres entfernte den Schlüssel, statt „gab es nicht“ zu merken.
+                entries.updateValue(rec.flatMap { $0.isDeleted ? nil : $0.ics }, forKey: u)
+            }
+        }
+        return Snapshot(listHref: listHref, entries: entries)
+    }
+
+    /// Stellt eine Momentaufnahme wieder her. Wiederhergestelltes gilt als geändert und geht beim Abgleich hoch.
+    public func restore(_ snap: Snapshot) throws {
+        try db.transaction {
+            for (uid, ics) in snap.entries {
+                if let ics {
+                    guard let doc = ICalDocument(parsing: ics) else { continue }
+                    _ = try write(ics: ics, item: doc.makeItem(), existing: try record(uid: uid, inList: snap.listHref), inList: snap.listHref)
+                } else {
+                    try db.execute("DELETE FROM task WHERE list_href=? AND uid=? AND href IS NULL", [.text(snap.listHref), .text(uid)])
+                    try db.execute("UPDATE task SET deleted=1, dirty=1 WHERE list_href=? AND uid=?", [.text(snap.listHref), .text(uid)])
+                }
+            }
+        }
+    }
+
     // MARK: Einträge schreiben
 
     private func derived(_ item: TodoItem) -> [SQLValue] {

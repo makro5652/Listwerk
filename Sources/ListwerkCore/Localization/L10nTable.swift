@@ -2,6 +2,21 @@
 // Neue Texte hier ergänzen; scripts/check_translations.py findet fehlende Einträge.
 enum L10nTable {
     static let en: [String: String] = [
+        "Alle erledigt": "Complete all",
+        "Alle wieder öffnen": "Reopen all",
+        "Bearbeiten": "Edit",
+        "Eintrag hinzufügen": "Add task",
+        "Erledigt / wieder öffnen": "Complete / reopen",
+        "Gehe zu": "Go",
+        "Hinzugefügt in „{0}“": "Added to “{0}”",
+        "Neuer Eintrag": "New Task",
+        "Tipp: Leertaste hakt ab, ⌫ löscht, ⌘Z macht rückgängig.": "Tip: Space completes, ⌫ deletes, ⌘Z undoes.",
+        "Verschieben": "Move",
+        "Wichtig an/aus": "Toggle Important",
+        "{0} Einträge ausgewählt": "{0} tasks selected",
+        "{0} Einträge löschen": "Delete {0} tasks",
+        "{0} Einträge: {1}": "{0} tasks: {1}",
+        "„Mein Tag“ an/aus": "Toggle “My Day”",
         " am ": " on ",
         " bis ": " until ",
         "1 Stunde vorher": "1 hour before",

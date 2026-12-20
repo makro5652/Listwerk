@@ -2,7 +2,7 @@
 
 To-do-App mit Nextcloud-Synchronisation (CalDAV/VTODO) für macOS und iPad, mit Anbindung an Planwerk.
 Angezeigter Programmname: **ToDo-Listwerk** (Repo, Bundle-ID, Datenordner und Schlüsselbund heißen weiter „Listwerk“).
-Stand: Version 0.5.1, Android ist bewusst zurückgestellt.
+Stand: Version 0.6.0, Android ist bewusst zurückgestellt.
 
 ## Fertige Mac-App laden
 
@@ -10,6 +10,16 @@ Unter [Releases](../../releases) liegt die App als DMG und ZIP (Universal, ad-ho
 Hinweise zum ersten Start: `docs/RELEASE_NOTES.md`. Jeder Push auf `main` baut die App per GitHub Actions
 (`.github/workflows/macos-build.yml`) neu (Download unter Actions → Lauf → Artifacts). Ein Release entsteht mit
 Actions → macOS-Build → „Run workflow“ oder durch einen Tag `v*`.
+
+## Neu in 0.6.0 (macOS)
+
+- **Tastenkürzel:** ⌘N neuer Eintrag, Leertaste erledigt, ⌫ löschen, ⌘D erledigt/offen, ⌘I wichtig, ⌘T „Mein Tag“, ⌘1–⌘5 intelligente Listen (Menüs „Eintrag“ und „Gehe zu“).
+- **Rückgängig/Wiederholen (⌘Z, ⇧⌘Z)** für Anlegen, Bearbeiten, Erledigen, Wichtig, Löschen und Verschieben (Listen-Aktionen ausgenommen).
+- **Mehrfachauswahl** mit ⌘/⇧: gemeinsam erledigen, markieren, verschieben, löschen (Kontextmenü oder rechter Bereich). Der gewählte Eintrag ist farbig hervorgehoben.
+- **Spotlight** findet offene Einträge, **Kurzbefehle/Siri:** „Eintrag hinzufügen“ und „Heute fällige Einträge“.
+- **Widget „Mein Tag“** (klein, mittel, groß).
+- Schneller: Zähler und Unteraufgaben werden einmal je Änderung berechnet statt bei jedem Zeichnen; App 2,8 MB.
+- Selbsttest: `ToDo-Listwerk.app/Contents/MacOS/ToDo-Listwerk --selftest`.
 
 ## Neu in 0.5.1 (macOS/iPad)
 

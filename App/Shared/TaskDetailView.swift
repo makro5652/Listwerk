@@ -5,7 +5,9 @@ struct TaskDetailPane: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if let id = model.selectedTaskID,
+        if model.selectedTaskIDs.count > 1 {
+            MultiSelectionView(recs: model.selectedRecords)
+        } else if let id = model.selectedTaskID,
            let rec = model.records.first(where: { $0.id == id }) {
             if model.isPlanwerk(rec) { PlanwerkDetailView(rec: rec) } else { TaskDetailView(rec: rec).id(rec.id) }
         } else {
@@ -135,7 +137,9 @@ struct TaskDetailView: View {
         .background(ThemeBackground())
         .disabled(!editable)
         .navigationTitle(draft.title.isEmpty ? L("Eintrag") : draft.title)
-        .onChange(of: draft) { _, new in model.save(new, in: rec.listHref) }
+        // Nur echte Änderungen speichern; ein von „Rückgängig“ neu geladener Entwurf gleicht dem Eintrag.
+        .onChange(of: draft) { _, new in if new != rec.item { model.save(new, in: rec.listHref) } }
+        .onChange(of: model.undoGeneration) { draft = rec.item }
     }
 
     // MARK: Teile

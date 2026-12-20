@@ -147,6 +147,7 @@ private struct TodoListView: View {
     @Environment(\.theme) private var theme
     @State private var newTitle = ""
     @State private var showDone = true
+    @FocusState private var entryFocused: Bool
 
     private var accent: Color {
         if let s = SmartListInfo.info(model.selection) { return s.tint }
@@ -173,6 +174,7 @@ private struct TodoListView: View {
                     Image(systemName: "plus").foregroundStyle(theme.color(\.accent))
                     TextField(model.entryTarget == nil ? L("Liste wählen, um Aufgaben anzulegen") : L("Aufgabe hinzufügen"), text: $newTitle)
                         .textFieldStyle(.plain)
+                        .focused($entryFocused)
                         .disabled(model.entryTarget == nil)
                         .onSubmit { model.addTask(title: newTitle); newTitle = "" }
                 }
@@ -181,7 +183,7 @@ private struct TodoListView: View {
                 .padding(.horizontal, 16).padding(.bottom, 8)
             }
 
-            List(selection: $model.selectedTaskID) {
+            List(selection: $model.selectedTaskIDs) {
                 ForEach(open) { rec in card(rec) }
                     .onMove { offsets, dest in model.reorder(from: offsets, to: dest) }
                 if !done.isEmpty {
@@ -197,13 +199,19 @@ private struct TodoListView: View {
                     if showDone { ForEach(done) { rec in card(rec) } }
                 }
             }
+            .contextMenu(forSelectionType: String.self) { ids in SelectionContextMenu(ids: ids) }
+            .taskListKeys()
             .scrollContentBackground(.hidden)
             .listStyle(.plain)
         }
+        .onChange(of: model.newEntryRequest) { entryFocused = true }
         .background(accent)
         .navigationTitle(model.selectionTitle)
         .searchable(text: $model.searchText, prompt: L("Suchen"))
         .toolbar {
+            #if os(iOS)
+            ToolbarItem { EditButton() }   // „Auswählen“: Mehrfachauswahl auf dem iPad
+            #endif
             ToolbarItem { SortMenu() }
             ToolbarItem { PDFExportButton() }
         }
@@ -213,8 +221,9 @@ private struct TodoListView: View {
         TodoCard(rec: rec)
             .tag(rec.id)
             .draggable("\(rec.listHref)\n\(rec.item.uid)")
-            .contextMenu { TaskContextMenu(rec: rec) }
-            .listRowBackground(RoundedRectangle(cornerRadius: 8).fill(theme.color(\.surface)).padding(.vertical, 2).padding(.horizontal, 8))
+            .listRowBackground(RoundedRectangle(cornerRadius: 8).fill(theme.color(\.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).fill(theme.color(\.accent).opacity(model.selectedTaskIDs.contains(rec.id) ? 0.28 : 0)))
+                .padding(.vertical, 2).padding(.horizontal, 8))
             .listRowSeparator(.hidden)
     }
 }
