@@ -23,6 +23,11 @@ class AppPrefs(context: Context) {
         }
     }
 
+    /** Nur der ausdrücklich freigegebene Nextcloud-Hostname, niemals beliebige Domains. */
+    var dnsFallbackHost: String?
+        get() = p.getString("dns_fallback_host", null)
+        set(v) = p.edit().putString("dns_fallback_host", v).apply()
+
     var themeId: String
         get() = p.getString("theme", "system") ?: "system"
         set(v) = p.edit().putString("theme", v).apply()
@@ -136,7 +141,7 @@ class AppPrefs(context: Context) {
     fun removeWidget(appWidgetId: Int) = widgets.edit().remove("list_$appWidgetId").apply()
 
     fun clearAccountData() {
-        p.edit().remove("last_list").remove("start_list").remove("last_writable").remove("last_sync").remove("planwerk_links").remove("reminders_fired_until").putBoolean("signed_in", false).putBoolean("onboarded", false).apply()
+        p.edit().remove("dns_fallback_host").remove("last_list").remove("start_list").remove("last_writable").remove("last_sync").remove("planwerk_links").remove("reminders_fired_until").putBoolean("signed_in", false).putBoolean("onboarded", false).apply()
     }
 
     companion object {

@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,9 +40,10 @@ import app.listwerk.android.R
 @Composable
 fun LoginScreen(vm: MainViewModel, onBack: (() -> Unit)?) {
     val state by vm.login.collectAsState()
+    val fallback by vm.dnsFallback.collectAsState()
     var server by rememberSaveable { mutableStateOf("") }
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding().padding(24.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
@@ -48,9 +52,16 @@ fun LoginScreen(vm: MainViewModel, onBack: (() -> Unit)?) {
         Spacer(Modifier.height(24.dp))
         when (val s = state) {
             is LoginState.Waiting -> {
-                Row2 { CircularProgressIndicator(Modifier.padding(end = 12.dp)); Text(stringResource(R.string.login_waiting)) }
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.login_waiting_hint), style = MaterialTheme.typography.bodySmall)
+                val label = when {
+                    s.discovering -> R.string.login_discovering
+                    s.url.isEmpty() -> R.string.login_starting
+                    else -> R.string.login_waiting
+                }
+                Row2 { CircularProgressIndicator(Modifier.padding(end = 12.dp)); Text(stringResource(label)) }
+                if (s.url.isNotEmpty() && !s.discovering) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.login_waiting_hint), style = MaterialTheme.typography.bodySmall)
+                }
                 Spacer(Modifier.height(16.dp))
                 OutlinedButton(onClick = { vm.cancelLogin() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_cancel)) }
             }
@@ -63,8 +74,10 @@ fun LoginScreen(vm: MainViewModel, onBack: (() -> Unit)?) {
                 )
                 if (s is LoginState.Failed) {
                     Spacer(Modifier.height(8.dp))
-                    Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(if (s.stage != null) stringResource(R.string.login_failed_step, stringResource(s.stage), s.message) else s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
+                Spacer(Modifier.height(8.dp))
+                DnsFallbackOption(fallback) { vm.setDnsFallback(it) }
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { vm.startLogin(server) }, enabled = server.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.login_button))
@@ -80,6 +93,19 @@ fun LoginScreen(vm: MainViewModel, onBack: (() -> Unit)?) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun DnsFallbackOption(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(stringResource(R.string.login_dns_fallback))
+            Text(stringResource(R.string.login_dns_fallback_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = enabled, onCheckedChange = onChange)
     }
 }
 

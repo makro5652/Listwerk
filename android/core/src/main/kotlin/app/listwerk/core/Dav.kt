@@ -84,7 +84,8 @@ sealed class DavError(message: String) : Exception(message) {
 
     data class Http(val status: Int, val detail: String) : DavError("HTTP $status: $detail")
     data class InvalidResponse(val reason: String) : DavError(reason)
-    data class Network(val reason: String) : DavError(reason)
+    /** Wiederholbar nur, wenn der Transport den Ausfall vor dem eigentlichen Request erkannt hat. */
+    data class Network(val reason: String, val retryable: Boolean = false) : DavError(reason)
 }
 
 data class Discovery(val principal: String, val home: String)
@@ -476,6 +477,28 @@ class CalDAVClient(
 
 // MARK: - Login Flow v2
 
+/** Bei vorübergehender DNS-/Verbindungsstörung erneut versuchen, niemals TLS- oder HTTP-Fehler ignorieren. */
+suspend fun <T> retryTransientNetwork(
+    maxAttempts: Int = 6,
+    initialDelayMs: Long = 1500,
+    block: suspend () -> T,
+): T {
+    require(maxAttempts >= 1 && initialDelayMs >= 0)
+    var retryDelay = initialDelayMs.coerceAtMost(8000L)
+    repeat(maxAttempts - 1) {
+        currentCoroutineContext().ensureActive()
+        try {
+            return block()
+        } catch (e: DavError.Network) {
+            if (!e.retryable) throw e
+            delay(retryDelay)
+            retryDelay = (retryDelay * 2).coerceAtMost(8000L)
+        }
+    }
+    currentCoroutineContext().ensureActive()
+    return block()
+}
+
 data class NextcloudCredentials(val serverUrl: String, val loginName: String, val appPassword: String)
 
 /**
@@ -530,7 +553,8 @@ class LoginFlowV2(private val transport: HttpTransport) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         while (System.nanoTime() < deadline) {
             currentCoroutineContext().ensureActive()
-            poll(session)?.let { return it }
+            // DNS-/Verbindungsfehler vor dem Request verbrauchen den einmaligen Poll-Token nicht.
+            retryTransientNetwork(initialDelayMs = intervalMs) { poll(session) }?.let { return it }
             delay(intervalMs)
         }
         throw DavError.Network(CoreText.t("Zeitüberschreitung bei der Anmeldung", "Sign-in timed out"))

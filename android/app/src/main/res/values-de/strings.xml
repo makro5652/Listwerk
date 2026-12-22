@@ -110,6 +110,16 @@
     <string name="login_waiting">Warte auf die Anmeldung im Browser …</string>
     <string name="login_waiting_hint">Bestätige dort den Zugriff und kehre dann hierher zurück.</string>
     <string name="login_failed">Anmeldung fehlgeschlagen: %1$s</string>
+    <string name="login_failed_step">Anmeldung fehlgeschlagen (%1$s): %2$s</string>
+    <string name="login_invalid_address">Gib eine gültige HTTPS-Adresse deiner Nextcloud ohne Zugangsdaten in der URL ein.</string>
+    <string name="login_stage_start">Serververbindung</string>
+    <string name="login_stage_poll">App-Passwort abrufen</string>
+    <string name="login_stage_discover">CalDAV-Verbindung</string>
+    <string name="login_stage_save">Konto speichern</string>
+    <string name="login_starting">Verbindung zum Server wird aufgebaut …</string>
+    <string name="login_discovering">Zugriff bestätigt. CalDAV-Verbindung wird aufgebaut …</string>
+    <string name="login_dns_fallback">Verschlüsselter DNS-Ersatz (Google)</string>
+    <string name="login_dns_fallback_hint">Optional: Nur wenn Androids DNS versagt, wird der Nextcloud-Hostname per HTTPS an Google gesendet. Keine Passwörter oder Aufgaben.</string>
     <string name="login_https_only">Aus Sicherheitsgründen sind nur HTTPS-Adressen erlaubt.</string>
     <string name="login_again">Erneut anmelden</string>
     <string name="logout">Abmelden</string>

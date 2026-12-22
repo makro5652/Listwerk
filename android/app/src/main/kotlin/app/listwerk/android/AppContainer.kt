@@ -28,7 +28,9 @@ class AppContainer(val app: Application) {
     val secrets: SecretStore by lazy { KeystoreSecretStore(app) }
     val database by lazy { ListwerkDatabase.open(app) }
     val store by lazy { Store(RoomBackend(database)) }
-    val transport by lazy { OkHttpTransport() }
+    val transport by lazy {
+        OkHttpTransport(OkHttpTransport.defaultClient { host -> host.equals(prefs.dnsFallbackHost, ignoreCase = true) })
+    }
     val themes by lazy {
         fun read(dir: String) = app.assets.list(dir).orEmpty().filter { it.endsWith(".json") }
             .map { app.assets.open("$dir/$it").use { s -> s.readBytes().toString(Charsets.UTF_8) } }

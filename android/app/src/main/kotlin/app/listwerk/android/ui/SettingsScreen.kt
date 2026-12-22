@@ -85,6 +85,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val tokenSaved by vm.planwerkTokenSaved.collectAsState()
     val account by remember { vm.account() }.collectAsState(initial = null)
     val sync by vm.syncStatus.collectAsState()
+    val fallback by vm.dnsFallback.collectAsState()
     var url by remember(planwerkUrl) { mutableStateOf(planwerkUrl) }
     var token by remember { mutableStateOf("") }
     var confirmLogout by remember { mutableStateOf(false) }
@@ -172,6 +173,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
             account?.let { a ->
                 Text("${a.loginName}\n${a.serverUrl}", style = MaterialTheme.typography.bodyMedium)
+                DnsFallbackOption(fallback) { vm.setDnsFallback(it, a.serverUrl) }
                 sync.lastMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 sync.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

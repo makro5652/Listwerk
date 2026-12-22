@@ -14,6 +14,8 @@ import app.listwerk.core.CalDAVClient
 import app.listwerk.core.DavError
 import app.listwerk.core.ICalDate
 import app.listwerk.core.LoginFlowV2
+import app.listwerk.core.retryTransientNetwork
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import app.listwerk.core.PlanwerkClient
 import app.listwerk.core.PlanwerkLink
 import app.listwerk.core.PlanwerkTask
@@ -54,8 +56,8 @@ data class TaskGroup(val rec: TaskRecord, val children: List<TaskRecord>) {
 
 sealed interface LoginState {
     data object Idle : LoginState
-    data class Waiting(val url: String) : LoginState
-    data class Failed(val message: String) : LoginState
+    data class Waiting(val url: String, val discovering: Boolean = false) : LoginState
+    data class Failed(val message: String, val stage: Int? = null) : LoginState
 }
 
 sealed interface UiEvent {
@@ -80,6 +82,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val myDay = MutableStateFlow(prefs.myDay)
     val screen = MutableStateFlow(Screen.MAIN)
     val login = MutableStateFlow<LoginState>(LoginState.Idle)
+    val dnsFallback = MutableStateFlow(prefs.dnsFallbackHost != null)
     val syncStatus: StateFlow<SyncStatus> = c.syncStatus
     val planwerkLinks: StateFlow<Map<String, PlanwerkLink>> = c.planwerkLinks
     val themeId = MutableStateFlow(prefs.themeId)
@@ -444,6 +447,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var loginJob: Job? = null
 
+    /** Die Freigabe bezieht sich nur auf den in der Anmeldung ausgewählten Nextcloud-Host. */
+    fun setDnsFallback(enabled: Boolean, serverUrl: String? = null) {
+        dnsFallback.value = enabled
+        if (!enabled) prefs.dnsFallbackHost = null
+        else if (serverUrl != null) prefs.dnsFallbackHost = serverUrl.toHttpUrlOrNull()?.host
+    }
+
     fun startLogin(serverInput: String) {
         loginJob?.cancel()
         val app = c.app
@@ -454,15 +464,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             login.value = LoginState.Failed(app.getString(R.string.login_https_only))
             return
         }
+        val baseUrl = text.toHttpUrlOrNull()
+        if (baseUrl == null || baseUrl.scheme != "https" || baseUrl.username.isNotEmpty() || baseUrl.password.isNotEmpty() || baseUrl.query != null || baseUrl.fragment != null) {
+            login.value = LoginState.Failed(app.getString(R.string.login_invalid_address))
+            return
+        }
+        prefs.dnsFallbackHost = if (dnsFallback.value) baseUrl.host else null
+        login.value = LoginState.Waiting("")
         loginJob = viewModelScope.launch {
+            var stage = R.string.login_stage_start
             try {
                 val flow = LoginFlowV2(c.transport)
-                val session = flow.start(text)
+                val session = retryTransientNetwork { flow.start(baseUrl.toString()) }
+                stage = R.string.login_stage_poll
                 login.value = LoginState.Waiting(session.loginUrl)
                 events.emit(UiEvent.OpenUrl(session.loginUrl))
                 val creds = flow.waitForCredentials(session)
+                stage = R.string.login_stage_discover
+                login.value = LoginState.Waiting(session.loginUrl, discovering = true)
+                // Wiederhole nur die lesende CalDAV-Entdeckung, nicht die erfolgreiche Einmal-Anmeldung.
                 val client = CalDAVClient(creds.serverUrl, creds.loginName, creds.appPassword, c.transport)
-                val found = client.discover()
+                val found = retryTransientNetwork { client.discover() }
+                stage = R.string.login_stage_save
                 val account = Account(creds.serverUrl, creds.loginName, found.principal, found.home)
                 val moved = withContext(Dispatchers.IO) {
                     c.secrets.put(c.sync.accountKey(account), creds.appPassword)
@@ -483,16 +506,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 c.sync.syncNow()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: DavError) {
-                login.value = LoginState.Failed(app.getString(R.string.login_failed, e.message ?: ""))
             } catch (e: Exception) {
-                login.value = LoginState.Failed(app.getString(R.string.login_failed, e.message ?: e.javaClass.simpleName))
+                login.value = LoginState.Failed(e.message ?: e.javaClass.simpleName, stage)
             }
         }
     }
 
     /** „Ohne Anmeldung nutzen“: lokal arbeiten, eine erste Liste anlegen. */
     fun skipLogin() {
+        setDnsFallback(false)
         prefs.onboarded = true
         onboarded.value = true
         screen.value = Screen.MAIN
@@ -514,6 +536,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 c.reminders.reschedule()
             }
             prefs.clearAccountData()
+            dnsFallback.value = false
             c.planwerkLinks.value = emptyMap()
             c.syncStatus.value = SyncStatus()
             c.widgets.update()

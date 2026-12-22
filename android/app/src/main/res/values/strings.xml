@@ -110,6 +110,16 @@
     <string name="login_waiting">Waiting for sign-in in the browser …</string>
     <string name="login_waiting_hint">Confirm access there, then return here.</string>
     <string name="login_failed">Sign-in failed: %1$s</string>
+    <string name="login_failed_step">Sign-in failed (%1$s): %2$s</string>
+    <string name="login_invalid_address">Enter a valid HTTPS Nextcloud address without credentials in the URL.</string>
+    <string name="login_stage_start">connect to server</string>
+    <string name="login_stage_poll">retrieve app password</string>
+    <string name="login_stage_discover">connect to CalDAV</string>
+    <string name="login_stage_save">save account</string>
+    <string name="login_starting">Connecting to the server …</string>
+    <string name="login_discovering">Authorization received. Connecting to CalDAV …</string>
+    <string name="login_dns_fallback">Encrypted DNS fallback (Google)</string>
+    <string name="login_dns_fallback_hint">Optional: only if system DNS fails, send the Nextcloud hostname to Google via HTTPS. No passwords or tasks are sent.</string>
     <string name="login_https_only">For security reasons, only HTTPS addresses are allowed.</string>
     <string name="login_again">Sign in again</string>
     <string name="logout">Sign out</string>

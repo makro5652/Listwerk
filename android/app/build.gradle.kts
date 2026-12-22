@@ -15,8 +15,8 @@ android {
         applicationId = "app.listwerk.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.6.1"
         // Nur die Sprachen, die die App tatsächlich mitbringt (Englisch als Standard, Deutsch); schlankere APK.
         resourceConfigurations += listOf("en", "de")
     }
@@ -70,6 +70,7 @@ dependencies {
     implementation(project(":core"))
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
+    implementation(libs.dns.over.https)
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)

@@ -245,4 +245,57 @@ class DavTest {
         assertEquals(3, polls)
         assertEquals("token=tok123", t.body())
     }
+
+    @Test
+    fun loginPollRecoversFromTransientDnsErrors() = runBlocking {
+        var polls = 0
+        val t = MockTransport { req ->
+            if (req.url.endsWith("/login/v2")) {
+                Reply(200, body = """{"poll":{"token":"tok123","endpoint":"https://cloud.example.org/index.php/login/v2/poll"},"login":"https://cloud.example.org/index.php/login/v2/flow/abc"}""")
+            } else {
+                when (++polls) {
+                    1, 2 -> throw DavError.Network("Unable to resolve host", retryable = true)
+                    3 -> Reply(404)
+                    else -> Reply(200, body = """{"server":"https://cloud.example.org","loginName":"nutzer","appPassword":"app-pw-xyz"}""")
+                }
+            }
+        }
+        val flow = LoginFlowV2(t)
+        val session = flow.start(server)
+        val creds = flow.waitForCredentials(session, intervalMs = 1, timeoutMs = 5000)
+        assertEquals("app-pw-xyz", creds.appPassword)
+        assertEquals(4, polls)
+        assertEquals(1, t.requests.count { it.url.endsWith("/login/v2") })
+    }
+
+    @Test
+    fun retryDoesNotSwallowNonTransientOrPersistentErrors() = runBlocking {
+        var attempts = 0
+        assertFailsWith<DavError.Network> {
+            retryTransientNetwork<Unit>(initialDelayMs = 0) {
+                attempts++
+                throw DavError.Network("TLS certificate invalid")
+            }
+        }
+        assertEquals(1, attempts)
+        attempts = 0
+        assertFailsWith<DavError.Network> {
+            retryTransientNetwork<Unit>(maxAttempts = 3, initialDelayMs = 0) {
+                attempts++
+                throw DavError.Network("DNS unavailable", retryable = true)
+            }
+        }
+        assertEquals(3, attempts)
+    }
+
+    @Test
+    fun retryDiscoveryUsesAlreadyReceivedCredentials() = runBlocking {
+        var attempts = 0
+        val discovery = retryTransientNetwork(initialDelayMs = 0) {
+            if (++attempts == 1) throw DavError.Network("DNS unavailable", retryable = true)
+            Discovery("/remote.php/dav/principals/users/nutzer/", "/remote.php/dav/calendars/nutzer/")
+        }
+        assertEquals(2, attempts)
+        assertEquals("/remote.php/dav/calendars/nutzer/", discovery.home)
+    }
 }

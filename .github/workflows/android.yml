@@ -19,9 +19,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build debug APK
+      - name: Test login retries and DNS fallback; build debug APK
         working-directory: android
-        run: bash gradlew :app:assembleDebug
+        run: bash gradlew :core:test --tests app.listwerk.core.DavTest :app:testDebugUnitTest --tests app.listwerk.android.net.FallbackDnsTest :app:assembleDebug
       - name: Verify APK signature, manifest and 16 KB alignment
         shell: bash
         run: |
