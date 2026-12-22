@@ -1,13 +1,18 @@
 name: Android APK
+
 on:
   push:
     branches: [android]
     paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,8 +22,98 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: bash gradlew :app:assembleDebug
+      - name: Verify APK signature, manifest and 16 KB alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          sha256sum "$apk"
+          unzip -tq "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: Listwerk-Android
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  install-test:
+    name: Install and launch (Android ${{ matrix.android }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android: '16'
+            image: 'system-images;android-36;google_apis;x86_64'
+          - android: '17'
+            image: 'system-images;android-37.0;google_apis;x86_64'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Listwerk-Android
+          path: apk
+      - name: Enable hardware acceleration
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install emulator and system image
+        env:
+          SYSTEM_IMAGE: ${{ matrix.image }}
+        shell: bash
+        run: |
+          sdkmanager --install "platform-tools" "emulator" "$SYSTEM_IMAGE"
+          echo no | avdmanager create avd --force --name listwerk-ci --package "$SYSTEM_IMAGE"
+      - name: Install and launch the exact built APK
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p diagnostics
+          collect() {
+            timeout 30 adb logcat -d -v threadtime > diagnostics/logcat.txt 2>&1 || true
+            timeout 30 adb logcat -b crash -d -v threadtime > diagnostics/crash.txt 2>&1 || true
+            timeout 30 adb shell dumpsys package app.listwerk.android > diagnostics/package.txt 2>&1 || true
+            timeout 15 adb emu kill >/dev/null 2>&1 || true
+          }
+          trap collect EXIT
+          "$ANDROID_HOME/emulator/emulator" -avd listwerk-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > diagnostics/emulator.txt 2>&1 &
+          timeout 300 adb wait-for-device
+          booted=false
+          for i in $(seq 1 120); do
+            if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              booted=true
+              break
+            fi
+            sleep 5
+          done
+          if [ "$booted" != true ]; then
+            echo "::error::Android emulator did not finish booting"
+            exit 1
+          fi
+          adb shell getprop ro.build.version.release
+          adb shell getprop ro.build.version.sdk
+          adb shell getconf PAGE_SIZE
+          adb logcat -c
+          # Do not allow test-only APKs or bypass normal Package Manager signature checks.
+          adb install --no-streaming apk/app-debug.apk 2>&1 | tee diagnostics/install.txt
+          grep -Fxq Success <(tr -d '\r' < diagnostics/install.txt)
+          adb shell pm path app.listwerk.android
+          adb shell am start -W -n app.listwerk.android/.MainActivity 2>&1 | tee diagnostics/launch.txt
+          grep -Eq '^Status: ok[[:space:]]*$' diagnostics/launch.txt
+          sleep 10
+          adb shell pidof app.listwerk.android
+          echo "Listwerk installed and remained running."
+      - name: Upload installation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Listwerk-install-Android-${{ matrix.android }}
+          path: diagnostics/
+          if-no-files-found: warn
