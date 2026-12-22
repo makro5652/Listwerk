@@ -118,6 +118,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val everything: StateFlow<List<TaskRecord>> = repo.tasks(AppPrefs.ALL).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Offene Einträge je intelligenter Liste. */
+    val dayProgress = combine(everything, myDay) { all, md ->
+        val today = all.filter { it.item.parentUID == null && matches(AppPrefs.MY_DAY,it,md) }
+        today.count { it.item.isCompleted } to today.size
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0 to 0)
+
     val smartCounts: StateFlow<Map<String, Int>> = combine(everything, myDay, c.planwerkTasks) { all, md, pw ->
         val open = all.filter { it.item.parentUID == null && !it.item.isCompleted }
         mapOf(

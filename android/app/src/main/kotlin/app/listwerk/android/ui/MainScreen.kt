@@ -170,6 +170,26 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
     var arranging by remember { mutableStateOf(false) }
     if (arranging) ListOrderDialog(vm, lists.orEmpty(), favorite) { arranging = false }
 
+    var adding by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (adding) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { adding=false }) {
+        EntryBar(entryTarget?.name,entryTarget!=null,true) { title,color,due ->
+            vm.addTask(title,color,due)
+            adding=false
+        }
+    }
+    var moving by remember { mutableStateOf<app.listwerk.core.TaskRecord?>(null) }
+    moving?.let { task ->
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { moving = null }) {
+            Text(stringResource(R.string.move_to), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+            LazyColumn {
+                items(lists.orEmpty().filter { it.canWrite && it.href != task.listHref }, key = { it.href }) { dest ->
+                    TextButton(onClick = { moving = null; vm.move(task, dest.href) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(dest.name, Modifier.weight(1f).padding(8.dp))
+                    }
+                }
+            }
+        }
+    }
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -186,6 +206,14 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
     ) {
         Scaffold(
             containerColor = screenColor(),
+            floatingActionButton = {
+                if (colors.isAqua && selectedIds.isEmpty() && query.isEmpty() && selection!=AppPrefs.COMPLETED) {
+                    androidx.compose.material3.ExtendedFloatingActionButton(
+                        onClick={ if(entryTarget!=null) adding=true else if(lists.orEmpty().isEmpty()) listDialog=ListDialogMode.Create else scope.launch { drawerState.open() } },
+                        containerColor=Color(0xFF075BB6),contentColor=Color.White,
+                        icon={ Icon(Icons.Default.Add,null) },text={ Text(stringResource(if(lists.orEmpty().isEmpty()) R.string.new_list else R.string.aqua_add)) })
+                }
+            },
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 if (selectedIds.isNotEmpty()) SelectionTopBar(vm, lists.orEmpty()) else TopAppBar(
@@ -250,12 +278,17 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
                 )
             },
             bottomBar = {
-                if (selection != AppPrefs.COMPLETED) EntryBar(
+                Column {
+                if (selection != AppPrefs.COMPLETED && !colors.isAqua) EntryBar(
                     targetName = entryTarget?.name,
                     enabled = entryTarget != null,
                     focusOnStart = focusInput,
                     onSubmit = { title, color, due -> vm.addTask(title, color, due) },
                 )
+                if (colors.isAqua && selectedIds.isEmpty() && query.isEmpty()) {
+                    AquaDock(selection, vm::select) { scope.launch { drawerState.open() } }
+                }
+                }
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
@@ -277,6 +310,22 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
                 currentList?.let { l ->
                     if (!l.canWrite || l.isShared || l.isPlanwerkLinked) ListBadges(l)
                 }
+                if (colors.isAqua && query.isEmpty() && selectedIds.isEmpty() && selection!=AppPrefs.COMPLETED) {
+                    if(selection==AppPrefs.MY_DAY) {
+                        val progress by vm.dayProgress.collectAsState()
+                        AquaProgress(progress.first,progress.second)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal=14.dp), verticalAlignment=Alignment.CenterVertically) {
+                        Text(stringResource(R.string.aqua_open, counts[selection] ?: smartCounts[selection] ?: 0),
+                            Modifier.weight(1f), style=MaterialTheme.typography.labelLarge, maxLines=1)
+                        if (currentList?.canWrite == true) TextButton(onClick={
+                            if(sortMode==SortMode.MANUAL) sortMenu=true else vm.setSort(SortMode.MANUAL)
+                        }) {
+                            Icon(Icons.Default.SwapVert,null)
+                            Text(stringResource(if(sortMode==SortMode.MANUAL) R.string.sort_by else R.string.drag_to_reorder),maxLines=1)
+                        }
+                    }
+                }
                 val g = groups
                 when {
                     g == null -> Box(Modifier.fillMaxSize())
@@ -289,10 +338,10 @@ fun MainScreen(vm: MainViewModel, onRelogin: () -> Unit) {
                     else -> TaskListContent(
                         groups = g, lists = listMap, showListName = AppPrefs.isSmart(selection),
                         canReorder = currentList?.canWrite == true && sortMode == SortMode.MANUAL && query.isEmpty(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if(colors.isAqua) 88.dp else 8.dp),
                         onOpen = { vm.openDetail(it) }, onToggle = { vm.toggleDone(it) }, onDelete = { vm.delete(it) },
                         onReorder = { uid, after -> vm.reorder(uid, after) },
-                        selected = selectedIds, onSelect = vm::toggleSelected,
+                        selected = selectedIds, onSelect = vm::toggleSelected, onMoveRequest = { moving = it }, onStar = vm::toggleImportant,
                     )
                 }
             }

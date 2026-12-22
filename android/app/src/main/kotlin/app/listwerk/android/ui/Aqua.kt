@@ -36,8 +36,8 @@ fun screenColor(): Color = if (MaterialTheme.listwerk.isAqua) Color.Transparent 
 
 fun Modifier.pinstripes(on: Boolean, base: Color): Modifier = if (!on) this else drawBehind {
     drawRect(base)
-    val stripe = Color.White.copy(alpha = 0.6f)
-    val step = 4.dp.toPx()
+    val stripe = Color.White.copy(alpha = 0.25f)
+    val step = 5.dp.toPx()
     val h = 2.dp.toPx()
     var y = 0f
     while (y < size.height) { drawRect(stripe, Offset(0f, y), Size(size.width, h)); y += step }

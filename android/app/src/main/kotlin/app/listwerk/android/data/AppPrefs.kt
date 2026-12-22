@@ -29,7 +29,7 @@ class AppPrefs(context: Context) {
         set(v) = p.edit().putString("dns_fallback_host", v).apply()
 
     var themeId: String
-        get() = p.getString("theme", "system") ?: "system"
+        get() = p.getString("theme", "aqua") ?: "aqua"
         set(v) = p.edit().putString("theme", v).apply()
 
     /** Href der zuletzt genutzten Liste, [ALL] für „Alle offenen“, null = noch keine. */
@@ -52,7 +52,7 @@ class AppPrefs(context: Context) {
         set(v) = p.edit().putBoolean("show_completed", v).apply()
 
     var focusInputOnStart: Boolean
-        get() = p.getBoolean("focus_input", true)
+        get() = p.getBoolean("focus_input", false)
         set(v) = p.edit().putBoolean("focus_input", v).apply()
 
     /** Wurde schon einmal ein Konto eingerichtet? Entscheidet beim Start sofort zwischen Anmeldung und Listen. */

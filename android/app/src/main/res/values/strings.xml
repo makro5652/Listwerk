@@ -227,4 +227,8 @@
     <string name="backup_invalid">This file is not a Listwerk backup.</string>
     <string name="pdf_saved">PDF saved.</string>
     <string name="file_failed">File failed: %1$s</string>
+    <string name="aqua_lists">Lists</string>
+    <string name="aqua_add">Task</string>
+    <string name="aqua_progress">%1$d of %2$d completed</string>
+    <string name="aqua_open">Open · %1$d</string>
 </resources>

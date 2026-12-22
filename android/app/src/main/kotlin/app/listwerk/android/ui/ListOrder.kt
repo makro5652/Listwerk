@@ -1,5 +1,10 @@
 package app.listwerk.android.ui
 
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +55,19 @@ fun ListOrderDialog(vm: MainViewModel, lists: List<TaskList>, favorite: String, 
                                     tint = if (fav) FavoriteColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Text(l.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            var offset by remember { mutableFloatStateOf(0f) }
+                            Text("☰  " + l.name, Modifier.weight(1f).heightIn(min=48.dp).zIndex(if(offset==0f) 0f else 1f)
+                                .graphicsLayer { translationY=offset }
+                                .pointerInput(l.href,i,lists.size) {
+                                    detectDragGestures(
+                                        onDragCancel={offset=0f},
+                                        onDragEnd={
+                                            val steps=kotlin.math.round(offset/48.dp.toPx()).toInt().coerceIn(-i,lists.lastIndex-i)
+                                            offset=0f
+                                            if(steps!=0) vm.moveList(l,steps)
+                                        }
+                                    ) { change,delta -> change.consume(); offset+=delta.y }
+                                }.padding(vertical=12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IconButton(onClick = { vm.moveList(l, -1) }, enabled = i > 0) {
                                 Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.move_up))
                             }

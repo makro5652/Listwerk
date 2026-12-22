@@ -227,4 +227,8 @@
     <string name="backup_invalid">Die Datei ist keine Listwerk-Sicherung.</string>
     <string name="pdf_saved">PDF gespeichert.</string>
     <string name="file_failed">Datei fehlgeschlagen: %1$s</string>
+    <string name="aqua_lists">Listen</string>
+    <string name="aqua_add">Aufgabe</string>
+    <string name="aqua_progress">%1$d von %2$d erledigt</string>
+    <string name="aqua_open">Offen · %1$d</string>
 </resources>

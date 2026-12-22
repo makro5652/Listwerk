@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
@@ -90,8 +92,10 @@ fun TaskListContent(
     /** Markierte Einträge (Auswahlmodus); langes Drücken markiert, im Auswahlmodus auch kurzes Tippen. */
     selected: Set<String> = emptySet(),
     onSelect: (TaskRecord) -> Unit = {},
+    onMoveRequest: ((TaskRecord) -> Unit)? = null,
     footer: LazyListScope.() -> Unit = {},
 ) {
+    val aqua = MaterialTheme.listwerk.isAqua && !todoStyle
     val tap: (TaskRecord) -> Unit = { if (selected.isNotEmpty()) onSelect(it) else onOpen(it) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -112,13 +116,17 @@ fun TaskListContent(
             val isDragged = g.key == dragging
             Box(
                 Modifier
-                    .then(if (todoStyle) Modifier.padding(horizontal = 10.dp, vertical = 2.dp).clip(RoundedCornerShape(8.dp)) else Modifier)
+                    .then(if (todoStyle || aqua) Modifier.padding(horizontal = 10.dp, vertical = 3.dp).clip(RoundedCornerShape(16.dp)) else Modifier)
                     .zIndex(if (isDragged) 1f else 0f)
                     .graphicsLayer { translationY = if (isDragged) dragOffset else 0f; shadowElevation = if (isDragged) 12f else 0f }
                     .then(if (isDragged) Modifier.background(MaterialTheme.colorScheme.surfaceContainer) else Modifier),
             ) {
                 Column {
-                    SwipeRow(g.rec, onDelete, todoStyle) {
+                    val writable = lists[g.rec.listHref]?.canWrite == true && !app.listwerk.core.PlanwerkTask.isPlanwerk(g.rec)
+                    SwipeRow(g.rec, onDelete, todoStyle,
+                        complete = if (aqua && writable) onToggle else null,
+                        move = if (aqua && writable && lists.values.any { it.canWrite && it.href != g.rec.listHref }) onMoveRequest else null,
+                        gestures = !aqua || (writable && selected.isEmpty())) {
                         val handle: (@Composable () -> Unit)? = if (canReorder) {
                             {
                                 DragHandle(
@@ -177,10 +185,11 @@ fun TaskListContent(
                             handle = handle,
                             selected = g.key in selected,
                             onLongPress = onSelect,
+                            star = if(aqua && writable && selected.isEmpty()) onStar else null,
                         )
                     }
                     if (!todoStyle) for (child in g.children) {
-                        SwipeRow(child, onDelete) {
+                        SwipeRow(child, onDelete, gestures = !aqua) {
                             TaskRowView(rec = child, listName = null, indent = true, onOpen = tap, onToggle = onToggle, handle = null, selected = child.id in selected, onLongPress = onSelect)
                         }
                     }
@@ -219,17 +228,30 @@ private fun DragHandle(onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SwipeRow(rec: TaskRecord, onDelete: (TaskRecord) -> Unit, todoStyle: Boolean = false, content: @Composable () -> Unit) {
+fun SwipeRow(rec: TaskRecord, onDelete: (TaskRecord) -> Unit, todoStyle: Boolean = false, complete: ((TaskRecord)->Unit)? = null,
+    move: ((TaskRecord)->Unit)? = null, gestures: Boolean = true, content: @Composable () -> Unit) {
+    val latest by androidx.compose.runtime.rememberUpdatedState(rec)
+    val finish by androidx.compose.runtime.rememberUpdatedState(complete)
+    val transfer by androidx.compose.runtime.rememberUpdatedState(move)
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) { onDelete(rec); true } else false
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> { finish?.invoke(latest); false }
+                SwipeToDismissBoxValue.EndToStart -> if (transfer != null) { transfer?.invoke(latest); false }
+                    else if (finish != null) false else { onDelete(latest); true }
+                else -> false
+            }
         },
     )
     SwipeToDismissBox(
         state = state,
-        enableDismissFromStartToEnd = false,
+        enableDismissFromStartToEnd = gestures && complete != null,
+        enableDismissFromEndToStart = gestures && (move != null || complete == null),
         backgroundContent = {
-            Box(
+            if (complete != null) Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal=16.dp), verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Default.CheckCircle,stringResource(R.string.action_complete))
+                Text(if(move!=null) stringResource(R.string.move_to) else "", Modifier.weight(1f),textAlign=androidx.compose.ui.text.style.TextAlign.End)
+            } else Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 20.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
@@ -237,7 +259,7 @@ fun SwipeRow(rec: TaskRecord, onDelete: (TaskRecord) -> Unit, todoStyle: Boolean
             }
         },
     ) {
-        Box(Modifier.background(if (todoStyle) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.background)) { content() }
+        Box(Modifier.background(if (MaterialTheme.listwerk.isAqua) androidx.compose.ui.graphics.Color.White else if (todoStyle) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.background)) { content() }
     }
 }
 
@@ -251,6 +273,7 @@ fun TaskRowView(
     handle: (@Composable () -> Unit)?,
     selected: Boolean = false,
     onLongPress: (TaskRecord) -> Unit = {},
+    star: ((TaskRecord)->Unit)? = null,
 ) {
     val colors = MaterialTheme.listwerk
     val item = rec.item
@@ -258,7 +281,7 @@ fun TaskRowView(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = if(colors.isAqua) 68.dp else 56.dp)
             .selectionBackground(selected)
             .combinedClickable(onLongClick = { onLongPress(rec) }) { onOpen(rec) }
             .padding(start = if (indent) 36.dp else 8.dp, end = 4.dp),
@@ -303,7 +326,7 @@ fun TaskRowView(
                 }
             }
         }
-        if (item.priority in 1..4) Icon(Icons.Default.PriorityHigh, stringResource(R.string.priority_high), Modifier.size(18.dp), tint = colors.warning)
+        if (star != null) IconButton(onClick={star(rec)}) { Icon(if(item.priority in 1..4) Icons.Default.Star else Icons.Outlined.StarBorder,stringResource(R.string.priority_high),tint=if(item.priority in 1..4) colors.warning else MaterialTheme.colorScheme.outline) } else if (item.priority in 1..4) Icon(Icons.Default.PriorityHigh, stringResource(R.string.priority_high), Modifier.size(18.dp), tint = colors.warning)
         if (item.reminders.isNotEmpty()) Icon(Icons.Default.Notifications, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         if (item.url != null) Icon(Icons.Default.Link, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         if (item.recurrence != null) Icon(Icons.Default.Repeat, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
