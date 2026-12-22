@@ -81,6 +81,14 @@ jobs:
               echo "EMULATOR_ACCEL=off" >> "$GITHUB_ENV"
             fi
           } 2>&1 | tee diagnostics/host.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools emulator'
       - name: Install emulator and system image
         env:
           SYSTEM_IMAGE: ${{ matrix.image }}
