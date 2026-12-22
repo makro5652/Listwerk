@@ -42,7 +42,7 @@ jobs:
   install-test:
     name: Install and launch (Android ${{ matrix.android }})
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -60,10 +60,27 @@ jobs:
       - name: Enable hardware acceleration
         shell: bash
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm && test -w /dev/kvm
+          mkdir -p diagnostics
+          {
+            uname -a
+            lscpu | grep -E 'Architecture|Vendor ID|Virtualization' || true
+            sudo modprobe kvm || true
+            if [ ! -c /dev/kvm ]; then
+              sudo modprobe kvm_intel || sudo modprobe kvm_amd || true
+            fi
+            if [ -c /dev/kvm ]; then
+              sudo chmod a+rw /dev/kvm
+              ls -l /dev/kvm
+              if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+                echo "EMULATOR_ACCEL=on" >> "$GITHUB_ENV"
+              else
+                echo "EMULATOR_ACCEL=off" >> "$GITHUB_ENV"
+              fi
+            else
+              echo "KVM unavailable; trying software emulation."
+              echo "EMULATOR_ACCEL=off" >> "$GITHUB_ENV"
+            fi
+          } 2>&1 | tee diagnostics/host.txt
       - name: Install emulator and system image
         env:
           SYSTEM_IMAGE: ${{ matrix.image }}
@@ -83,10 +100,10 @@ jobs:
             timeout 15 adb emu kill >/dev/null 2>&1 || true
           }
           trap collect EXIT
-          "$ANDROID_HOME/emulator/emulator" -avd listwerk-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > diagnostics/emulator.txt 2>&1 &
-          timeout 300 adb wait-for-device
+          "$ANDROID_HOME/emulator/emulator" -avd listwerk-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel "$EMULATOR_ACCEL" -memory 3072 > diagnostics/emulator.txt 2>&1 &
+          timeout 600 adb wait-for-device
           booted=false
-          for i in $(seq 1 120); do
+          for i in $(seq 1 180); do
             if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
               booted=true
               break
